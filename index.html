@@ -2,6 +2,7 @@
 <html lang="en">
 
 <head>
+  <link rel="icon" type="image/png" sizes="64x64" href="./vsd-favicon.png?v=1">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Vardhman Sanskar Dham – Receipt System</title>
@@ -1276,13 +1277,13 @@
         <div id="login-error"
           style="display:none;color:var(--danger);font-size:0.85rem;padding:8px 12px;background:#fdecea;border-radius:6px;">
         </div>
-        <button id="login-btn" class="btn btn-primary" style="width:100%;justify-content:center;margin-top:4px;"
+        <button type="button" id="login-btn" class="btn btn-primary" style="width:100%;justify-content:center;margin-top:4px;"
           onclick="doLogin()">
           🔐 Login
         </button>
       </div>
       <div style="text-align:center;margin-top:16px;font-size:0.8rem;color:var(--muted);">
-        <button type="button" class="btn btn-outline" onclick="vsdPasswordDialog('forgot')">Forgot Password?</button><br>Contact admin to get your login credentials.
+        <button type="button" class="btn btn-outline" onclick="event.preventDefault();event.stopPropagation();vsdPasswordDialog('forgot')">Forgot Password?</button><br>Contact admin to get your login credentials.
       </div>
     </div>
   </div>
@@ -3349,6 +3350,11 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
         overflow-y: auto;
       }
     </style>
+    <style>
+      #vsd-pw-status[data-state="error"] { color:#b91c1c !important; background:#fef2f2; border:1px solid #fecaca; padding:10px; border-radius:8px; font-weight:600; }
+      #vsd-pw-status[data-state="success"] { color:#166534 !important; }
+      #vsd-pw-status:empty { display:none; }
+    </style>    
     <dialog id="vsd-password-dialog" oncancel="event.preventDefault();vsdPasswordCancel()">
       <h2 id="vsd-pw-title"></h2>
       <form onsubmit="vsdPasswordSubmit(event)">
@@ -5568,15 +5574,21 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         document.getElementById('vsd-pw-email-wrap').hidden = mode !== 'forgot';
         document.getElementById('vsd-pw-current-wrap').hidden = mode !== 'change';
         document.getElementById('vsd-pw-new-wrap').hidden = mode === 'forgot';
-        document.getElementById('vsd-pw-status').textContent = '';
+        vsdPasswordStatus('');
+        document.getElementById('vsd-pw-submit').disabled = false;
         if (mode === 'forgot') document.getElementById('vsd-pw-email').value = document.getElementById('login-email').value;
         if (!d.open) d.showModal();
       }
+      function vsdPasswordStatus(message, state = '') {
+        const el = document.getElementById('vsd-pw-status');
+        el.textContent = message;
+        el.dataset.state = state;
+      }      
       async function vsdPasswordCancel() {
         if (document.getElementById('vsd-pw-submit').disabled && document.getElementById('vsd-pw-status').textContent === 'Processing...') return;
         if (vsdRecoveryRoute || vsdRecoveryEvent) {
           const {error} = await _supa.auth.signOut({scope:'local'});
-          if (error) { document.getElementById('vsd-pw-status').textContent = 'Could not end recovery session. Please retry.'; return; }
+          if (error) { vsdPasswordStatus('Could not end recovery session. Please retry.', 'error'); return; }
           location.replace(location.pathname); return;
         }
         document.getElementById('vsd-password-dialog').querySelector('form').reset();
@@ -5586,7 +5598,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         event.preventDefault();
         const d = document.getElementById('vsd-password-dialog'), mode = d.dataset.mode;
         const status = document.getElementById('vsd-pw-status'), btn = document.getElementById('vsd-pw-submit');
-        btn.disabled = true; status.textContent = 'Processing...';
+        btn.disabled = true; vsdPasswordStatus('Processing...');
         try {
           if (mode === 'forgot') {
             const email = document.getElementById('vsd-pw-email').value.trim();
@@ -5594,7 +5606,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
             const url = new URL(location.pathname, location.origin); url.searchParams.set('recovery','1');
             const {error} = await _supa.auth.resetPasswordForEmail(email,{redirectTo:url.href});
             if (error) throw error;
-            status.textContent = 'If this email is registered, a reset link will be sent. Check your inbox and spam folder.';
+            vsdPasswordStatus('If this email is registered, a reset link will be sent. Check your inbox and spam folder.', 'success');
             return;
           }
           const password = document.getElementById('vsd-pw-new').value;
@@ -5629,10 +5641,10 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
           if (error) throw error;
           d.querySelector('form').reset();
           const {error: logoutError} = await _supa.auth.signOut({scope:'global'});
-          if (logoutError) { status.textContent = 'Password changed, but sign-out failed. Please use Cancel and sign out manually.'; return; }
+          if (logoutError) { vsdPasswordStatus('Password changed, but sign-out failed. Please use Cancel and sign out manually.', 'error'); return; }
           alert('Password updated. Please log in with your new password.');
           location.replace(location.pathname);
-        } catch (err) { status.textContent = err.message || 'Unable to complete request.'; }
+        } catch (err) { vsdPasswordStatus(err.message || 'Unable to complete request.', 'error'); }
         finally { btn.disabled = false; }
       }
 
@@ -5653,7 +5665,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
             vsdPasswordDialog('reset');
           } else {
             vsdPasswordDialog('reset');
-            document.getElementById('vsd-pw-status').textContent = 'Reset link is invalid or expired. Cancel and request a fresh link.';
+            vsdPasswordStatus('Reset link is invalid or expired. Cancel and request a fresh link.', 'error');
             document.getElementById('vsd-pw-submit').disabled = true;
           }
           return;
@@ -5900,7 +5912,7 @@ if (fyManagementSection) {
       }
 
       async function doLogin() {
-        if (vsdRecoveryRoute || vsdRecoveryEvent) return;
+        if (vsdRecoveryRoute || vsdRecoveryEvent || document.getElementById('vsd-password-dialog')?.open) return;
         const email = document.getElementById('login-email').value.trim();
         const password = document.getElementById('login-password').value;
         const errDiv = document.getElementById('login-error');
