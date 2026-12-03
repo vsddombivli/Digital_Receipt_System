@@ -5568,6 +5568,11 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
 
       function vsdPasswordDialog(mode) {
         const d = document.getElementById('vsd-password-dialog');
+
+        // Move dialog outside the hidden main container.
+        if (d.parentElement !== document.body) {
+            document.body.appendChild(d);
+        }
         d.dataset.mode = mode;
         d.querySelector('form').reset();
         document.getElementById('vsd-pw-title').textContent = mode === 'forgot' ? 'Forgot Password' : mode === 'reset' ? 'Reset Password' : 'Change Password';
