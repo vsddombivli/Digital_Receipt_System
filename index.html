@@ -3338,6 +3338,17 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
     </div>
     <div id="toast-container"></div>
     <style>body.vsd-modern #vsd-classic-change-password{display:none!important} #vsd-password-dialog{border:1px solid #c7d2e0;border-radius:16px;padding:24px;width:min(420px,92vw);max-height:90vh;color:#172c47;background:white} #vsd-password-dialog::backdrop{background:#13243d99} #vsd-password-dialog input{display:block;width:100%;margin:6px 0 14px;padding:10px;border:1px solid #b9c7d9;border-radius:7px;box-sizing:border-box}</style>
+    <style>
+      #vsd-password-dialog {
+        position: fixed !important;
+        inset: 0 !important;
+        margin: auto !important;
+        box-sizing: border-box;
+        width: min(420px, calc(100vw - 32px));
+        max-height: calc(100dvh - 32px);
+        overflow-y: auto;
+      }
+    </style>
     <dialog id="vsd-password-dialog" oncancel="event.preventDefault();vsdPasswordCancel()">
       <h2 id="vsd-pw-title"></h2>
       <form onsubmit="vsdPasswordSubmit(event)">
@@ -5596,8 +5607,23 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
             if (!vsdRecoveryUser || user.id !== vsdRecoveryUser) throw new Error('Invalid recovery session. Request a fresh link.');
           } else if (mode === 'change') {
             if (!currentUser || user.id !== currentUser.id) throw new Error('Please sign in again.');
-            attrs.current_password = document.getElementById('vsd-pw-current').value;
-            if (!attrs.current_password) throw new Error('Enter your current password.');
+            const currentPassword = document.getElementById('vsd-pw-current').value;
+            if (!currentPassword) throw new Error('Enter your current password.');
+            // Verify credentials against Supabase Auth, without replacing the app session.
+            const verifier = supabase.createClient(_supaUrl, _supaKey, {
+              auth: { persistSession: false, autoRefreshToken: false,
+                detectSessionInUrl: false, storageKey: 'vsd-password-verification' }
+            });
+            const { data: verified, error: verifyError } = await verifier.auth.signInWithPassword({
+              email: user.email, password: currentPassword
+            });
+            if (verifyError || !verified?.session) {
+              throw new Error('Current password is incorrect or verification is unavailable. Password was not changed.');
+            }
+            const sameUser = verified.user?.id === user.id;
+            const { error: cleanupError } = await verifier.auth.signOut({ scope: 'local' });
+            if (!sameUser || cleanupError) throw new Error('Unable to safely verify current password. Password was not changed.');
+            attrs.current_password = currentPassword;
           } else throw new Error('Invalid password action.');
           const {error} = await _supa.auth.updateUser(attrs);
           if (error) throw error;
