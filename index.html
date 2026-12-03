@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Vardhman Sanskar Dham – Receipt System</title>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.102.0"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -1282,7 +1282,7 @@
         </button>
       </div>
       <div style="text-align:center;margin-top:16px;font-size:0.8rem;color:var(--muted);">
-        Contact admin to get your login credentials.
+        <button type="button" class="btn btn-outline" onclick="vsdPasswordDialog('forgot')">Forgot Password?</button><br>Contact admin to get your login credentials.
       </div>
     </div>
   </div>
@@ -1296,6 +1296,7 @@
        alt="Vardhman Sanskardham" style="height:64px;width:auto;mix-blend-mode:multiply;">
     <img class="vsd-modern-logo" src="Main-Logo-1536x240.png" alt="Vardhman Sanskardham">
      <div class="header-right">
+       <button type="button" class="btn btn-outline btn-sm" onclick="vsdPasswordDialog('change')" id="vsd-classic-change-password">Change Password</button>
        <button type="button" id="vsd-theme-toggle" aria-label="Switch to modern dashboard" aria-pressed="false"
          onclick="toggleVsdTheme()">◐ Modern UI</button>
       <div class="receipt-counter" id="header-counter">Next: loading…</div>
@@ -3328,6 +3329,7 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
           <div class="form-group" style="margin-bottom:12px"><label for="vsd-profile-photo">Profile Photo (JPG/PNG/WEBP, max 3 MB)</label><input id="vsd-profile-photo" type="file" accept="image/jpeg,image/png,image/webp" onchange="vsdPreviewProfilePhoto(this)"></div>
           <div id="vsd-profile-status" class="helper-text" aria-live="polite"></div>
           <div class="btn-row" style="justify-content:space-between">
+            <button type="button" class="btn btn-outline" onclick="vsdCloseProfile();vsdPasswordDialog('change')">Change Password</button>
             <button id="vsd-profile-save" type="button" class="btn btn-primary" onclick="vsdSaveProfile()">Save Profile</button>
             <button type="button" class="btn btn-danger" onclick="vsdCloseProfile();doLogout()">🚪 Log Out</button>
           </div>
@@ -3335,7 +3337,18 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
       </div>
     </div>
     <div id="toast-container"></div>
-
+    <style>body.vsd-modern #vsd-classic-change-password{display:none!important} #vsd-password-dialog{border:1px solid #c7d2e0;border-radius:16px;padding:24px;width:min(420px,92vw);max-height:90vh;color:#172c47;background:white} #vsd-password-dialog::backdrop{background:#13243d99} #vsd-password-dialog input{display:block;width:100%;margin:6px 0 14px;padding:10px;border:1px solid #b9c7d9;border-radius:7px;box-sizing:border-box}</style>
+    <dialog id="vsd-password-dialog" oncancel="event.preventDefault();vsdPasswordCancel()">
+      <h2 id="vsd-pw-title"></h2>
+      <form onsubmit="vsdPasswordSubmit(event)">
+        <div id="vsd-pw-email-wrap"><label for="vsd-pw-email">Registered email</label><input id="vsd-pw-email" type="email" autocomplete="email"></div>
+        <div id="vsd-pw-current-wrap"><label for="vsd-pw-current">Current password</label><input id="vsd-pw-current" type="password" autocomplete="current-password"></div>
+        <div id="vsd-pw-new-wrap"><label for="vsd-pw-new">New password (minimum 10 characters)</label><input id="vsd-pw-new" type="password" autocomplete="new-password"><label for="vsd-pw-confirm">Confirm new password</label><input id="vsd-pw-confirm" type="password" autocomplete="new-password"></div>
+        <p id="vsd-pw-status" role="status" aria-live="polite"></p>
+        <button type="submit" id="vsd-pw-submit" class="btn btn-primary">Submit</button>
+        <button type="button" class="btn btn-outline" onclick="vsdPasswordCancel()">Cancel</button>
+      </form>
+    </dialog>
     <script>
       // ══════════════════════════════
       //  SUPABASE CONFIG
@@ -3349,7 +3362,11 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
       const _supaUrl = (HARDCODED_URL !== 'YOUR_SUPABASE_URL') ? HARDCODED_URL : (localStorage.getItem('vsd_supa_url') || '');
       const _supaKey = (HARDCODED_KEY !== 'YOUR_SUPABASE_ANON_KEY') ? HARDCODED_KEY : (localStorage.getItem('vsd_supa_key') || '');
       const _supa = (_supaUrl && _supaKey) ? supabase.createClient(_supaUrl, _supaKey) : null;
-
+      var vsdRecoveryEvent = false;
+      if (_supa) _supa.auth.onAuthStateChange((event) => {
+        if (event === 'PASSWORD_RECOVERY') vsdRecoveryEvent = true;
+      });
+      
       function isDB() { return !!_supa; }
 
       window.addEventListener('DOMContentLoaded', () => {
@@ -5529,6 +5546,70 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         if (toggle) toggle.style.display = 'none';
       }
 
+      const vsdRecoveryRoute = new URLSearchParams(location.search).get('recovery') === '1';
+      let vsdRecoveryUser = null;
+
+      function vsdPasswordDialog(mode) {
+        const d = document.getElementById('vsd-password-dialog');
+        d.dataset.mode = mode;
+        d.querySelector('form').reset();
+        document.getElementById('vsd-pw-title').textContent = mode === 'forgot' ? 'Forgot Password' : mode === 'reset' ? 'Reset Password' : 'Change Password';
+        document.getElementById('vsd-pw-email-wrap').hidden = mode !== 'forgot';
+        document.getElementById('vsd-pw-current-wrap').hidden = mode !== 'change';
+        document.getElementById('vsd-pw-new-wrap').hidden = mode === 'forgot';
+        document.getElementById('vsd-pw-status').textContent = '';
+        if (mode === 'forgot') document.getElementById('vsd-pw-email').value = document.getElementById('login-email').value;
+        if (!d.open) d.showModal();
+      }
+      async function vsdPasswordCancel() {
+        if (document.getElementById('vsd-pw-submit').disabled && document.getElementById('vsd-pw-status').textContent === 'Processing...') return;
+        if (vsdRecoveryRoute || vsdRecoveryEvent) {
+          const {error} = await _supa.auth.signOut({scope:'local'});
+          if (error) { document.getElementById('vsd-pw-status').textContent = 'Could not end recovery session. Please retry.'; return; }
+          location.replace(location.pathname); return;
+        }
+        document.getElementById('vsd-password-dialog').querySelector('form').reset();
+        document.getElementById('vsd-password-dialog').close();
+      }
+      async function vsdPasswordSubmit(event) {
+        event.preventDefault();
+        const d = document.getElementById('vsd-password-dialog'), mode = d.dataset.mode;
+        const status = document.getElementById('vsd-pw-status'), btn = document.getElementById('vsd-pw-submit');
+        btn.disabled = true; status.textContent = 'Processing...';
+        try {
+          if (mode === 'forgot') {
+            const email = document.getElementById('vsd-pw-email').value.trim();
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid registered email.');
+            const url = new URL(location.pathname, location.origin); url.searchParams.set('recovery','1');
+            const {error} = await _supa.auth.resetPasswordForEmail(email,{redirectTo:url.href});
+            if (error) throw error;
+            status.textContent = 'If this email is registered, a reset link will be sent. Check your inbox and spam folder.';
+            return;
+          }
+          const password = document.getElementById('vsd-pw-new').value;
+          if (password.length < 10) throw new Error('Use at least 10 characters.');
+          if (password !== document.getElementById('vsd-pw-confirm').value) throw new Error('Passwords do not match.');
+          const {data:{user},error: userError} = await _supa.auth.getUser();
+          if (userError || !user) throw new Error('Session expired. Please sign in or request a fresh reset link.');
+          const attrs = {password};
+          if (mode === 'reset') {
+            if (!vsdRecoveryUser || user.id !== vsdRecoveryUser) throw new Error('Invalid recovery session. Request a fresh link.');
+          } else if (mode === 'change') {
+            if (!currentUser || user.id !== currentUser.id) throw new Error('Please sign in again.');
+            attrs.current_password = document.getElementById('vsd-pw-current').value;
+            if (!attrs.current_password) throw new Error('Enter your current password.');
+          } else throw new Error('Invalid password action.');
+          const {error} = await _supa.auth.updateUser(attrs);
+          if (error) throw error;
+          d.querySelector('form').reset();
+          const {error: logoutError} = await _supa.auth.signOut({scope:'global'});
+          if (logoutError) { status.textContent = 'Password changed, but sign-out failed. Please use Cancel and sign out manually.'; return; }
+          alert('Password updated. Please log in with your new password.');
+          location.replace(location.pathname);
+        } catch (err) { status.textContent = err.message || 'Unable to complete request.'; }
+        finally { btn.disabled = false; }
+      }
+
       async function initAuth() {
         if (!isDB()) {
           buildAccountsGrid();
@@ -5539,10 +5620,19 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         showLoginScreen();
 
         const { data: { session } } = await _supa.auth.getSession();
-        if (session) {
-          await onLoginSuccess(session.user);
+        if (vsdRecoveryRoute || vsdRecoveryEvent) {
+          document.getElementById('login-btn').disabled = true;
+          if (vsdRecoveryEvent && session) {
+            vsdRecoveryUser = session.user.id;
+            vsdPasswordDialog('reset');
+          } else {
+            vsdPasswordDialog('reset');
+            document.getElementById('vsd-pw-status').textContent = 'Reset link is invalid or expired. Cancel and request a fresh link.';
+            document.getElementById('vsd-pw-submit').disabled = true;
+          }
+          return;
         }
-        // else login screen stays visible
+        if (session) await onLoginSuccess(session.user);
       }
 
       let _vsdUserProfile = null;
@@ -5784,6 +5874,7 @@ if (fyManagementSection) {
       }
 
       async function doLogin() {
+        if (vsdRecoveryRoute || vsdRecoveryEvent) return;
         const email = document.getElementById('login-email').value.trim();
         const password = document.getElementById('login-password').value;
         const errDiv = document.getElementById('login-error');
