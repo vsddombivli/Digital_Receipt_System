@@ -1711,6 +1711,10 @@
         <div class="records-toolbar">
           <input type="text" placeholder="🔍 Search by name, receipt no., PAN…" id="search-input"
             oninput="_currentPage=1;renderTable(1)">
+          <select id="filter-financial-year" aria-label="Filter records by financial year"
+            onchange="this.dataset.userSelected='true';renderTable(1)">
+            <option value="">All Financial Years</option>
+          </select>
           <select id="filter-payment" onchange="_currentPage=1;renderTable(1)">
             <option value="">All Payments</option>
             <option>UPI/QR</option>
@@ -3547,11 +3551,13 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
           if (filters.date) arr = arr.filter(r => r.date === filters.date);
           if (filters.search) arr = arr.filter(r => r.donor.toLowerCase().includes(filters.search) || r.id.toLowerCase().includes(filters.search) || (r.pan || '').toLowerCase().includes(filters.search));
           if (filters.payment) arr = arr.filter(r => r.payment === filters.payment);
+          if (filters.financialYear) arr = arr.filter(r => r.financial_year === filters.financialYear);
           if (filters.volunteerOrGeneratedBy) {
             const name = filters.volunteerOrGeneratedBy;
             arr = arr.filter(r => r.volunteer === name || r.generated_by === name);
           }
-          if (filters.excludeInvalidDuplicate) q = q.not('status', 'in', '("invalid","duplicate")');
+          if (filters.location) arr = arr.filter(r => r.volunteer_location === filters.location);
+          if (filters.excludeInvalidDuplicate) arr = arr.filter(r => !['invalid', 'duplicate'].includes(r.status));           
           return arr;
         }
         let q = _supa.from('receipts').select('*').order('created_at', { ascending: false });
@@ -3563,6 +3569,7 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
         if (filters.excludeInvalidDuplicate) q = q.not('status', 'in', '("invalid","duplicate")');
         if (filters.search) q = q.or(`donor_name.ilike.%${filters.search}%,receipt_id.ilike.%${filters.search}%,donor_pan.ilike.%${filters.search}%`);
         if (filters.payment) q = q.eq('payment_method', filters.payment);
+        if (filters.financialYear) q = q.eq('financial_year', filters.financialYear);
         if (filters.location) q = q.eq('volunteer_location', filters.location);
         const { data, error } = await q;
         if (error) { console.error('DB load error:', error); return localLoad(); }
@@ -3687,6 +3694,7 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
       async function loadReadableFinancialYears() {
         if (!isDB()) {
           _financialYearRows = [];
+          populateRecordsFinancialYearOptions();
           return [];
         }
 
@@ -3698,14 +3706,39 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
         if (error) {
           console.error('Unable to load configured financial years:', error);
           _financialYearRows = [];
+          populateRecordsFinancialYearOptions();
           return [];
         }
 
         _financialYearRows = data || [];
         populateSuspenseFinancialYearOptions();
+        populateRecordsFinancialYearOptions();
         return _financialYearRows;
       }
+      // All Records: default to the current Indian FY, preserve a user's selection
+      // during the existing 15-second FY runtime refresh, and keep archived FYs visible.
+      function populateRecordsFinancialYearOptions() {
+        const select = document.getElementById('filter-financial-year');
+        if (!select) return;
 
+        const fy = currentFY();
+        const startYear = Number(String(fy).slice(0, 4));
+        const years = new Set(_financialYearRows.map(row => row.financial_year));
+        if (/^\d{4}-\d{2}$/.test(fy)) years.add(fy);
+        if (Number.isInteger(startYear)) {
+          for (let i = 1; i <= 2; i++) {
+            const y = startYear - i;
+            years.add(`${y}-${String(y + 1).slice(-2)}`);
+          }
+        }
+        const previous = select.dataset.userSelected === 'true' ? select.value : fy;
+        const available = [...years].filter(y => /^\d{4}-\d{2}$/.test(y))
+          .sort((a, b) => b.localeCompare(a));
+        select.innerHTML = '<option value="">All Financial Years</option>' +
+          available.map(y => `<option value="${fyEscape(y)}">FY ${fyEscape(y)}</option>`).join('');
+        select.value = previous === '' || available.includes(previous) ? previous : fy;
+       }
+      
       function populateSuspenseFinancialYearOptions() {
         const select = document.getElementById('suspense-fy');
         if (!select) return;
@@ -5051,7 +5084,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
 
         const q = document.getElementById('search-input').value.toLowerCase();
         const fp = document.getElementById('filter-payment').value;
-
+        const selectedFY = document.getElementById('filter-financial-year')?.value || '';
         const from = (page - 1) * PAGE_SIZE;
         const to = from + PAGE_SIZE - 1;
 
@@ -5068,13 +5101,25 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         }
         // superadmin, admin, finance see ALL — no filter applied
         if (fp) query = query.eq('payment_method', fp);
+        if (selectedFY) query = query.eq('financial_year', selectedFY);
         if (q) query = query.or(`donor_name.ilike.%${q}%,receipt_id.ilike.%${q}%,donor_pan.ilike.%${q}%,volunteer.ilike.%${q}%`);
 
         query = query.order('created_at', { ascending: false }).range(from, to);
 
         const { data, error, count } = await query;
 
-        if (error) { tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;color:var(--danger)">Error loading</td></tr>'; return; }
+        //if (error) { tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;color:var(--danger)">Error loading</td></tr>'; return; }
+        if (!data || !data.length) {
+          _selectedRecordData = [];
+          _selectedRecordId = null;
+          _totalRecords = 0;
+          tbody.innerHTML = '';
+          noEl.style.display = 'block';
+          const summary = document.getElementById('records-summary');
+          if (summary) summary.textContent = 'No receipts match the selected filters.';
+          renderPagination(0);
+          return;
+        }        
         if (!data || !data.length) { tbody.innerHTML = ''; noEl.style.display = 'block'; renderPagination(0); return; }
 
         _totalRecords = count || 0;
@@ -5304,13 +5349,17 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         const filters = {};
         if (q) filters.search = q;
         if (fp) filters.payment = fp;
-        if (!['superadmin', 'admin', 'finance'].includes(currentRole) && currentUser) {
+        const selectedFY = document.getElementById('filter-financial-year')?.value || '';
+        if (selectedFY) filters.financialYear = selectedFY;
+        if (currentRole === 'volunteer' && currentUser) {        
           filters.volunteerOrGeneratedBy = window._volunteerFullName || '';
+        } else if (currentRole === 'location_admin' && currentUser) {
+          filters.location = window._volunteerLocation || '';
         }
         //if (filters.excludeInvalidDuplicate) filters.excludeInvalidDuplicate = true;
         const records = await dbLoad(filters);
         const rows = [[
-          'Receipt No', 'Series', 'Source Type', 'Source Suspense ID',
+          'Receipt No', 'Financial Year', 'Series', 'Source Type', 'Source Suspense ID',
           'Date', 'Donor Name', 'Address', 'Email', 'Mobile', 'PAN',
           'Accounts', 'Total', 'Payment', 'Ref', 'Bank', 'Branch',
           'Volunteer', 'Location', 'Generated By', 'Generated By Location',
@@ -5318,6 +5367,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         ]];
         records.forEach(r => rows.push([
           r.id,
+          r.financial_year || '',
           r.receipt_series || 'OR',
           r.source_type || 'online',
           r.source_suspense_id || '',
@@ -5347,7 +5397,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         ]));
         const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-        a.download = `VSD_Receipts_${todayStr()}.csv`; a.click();
+        a.download = `VSD_Receipts_${selectedFY || 'All_FY'}_${todayStr()}.csv`; a.click();
         showToast('CSV exported!', 'success');
       }
 
