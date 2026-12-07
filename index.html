@@ -7061,7 +7061,7 @@ clearPendingAtomicReceiptState();
       // Keep one payload row per original Excel transaction. SQL owns splitting.
       function suspenseCashSplitAmounts(row) {
         const amount = Number(row.source_amount || 0);
-        if (!row.eligible || !/\bCASH\s+DEPT\b/i.test(row.tally_narration || '') || amount <= 2000) return [amount];
+        if (!row.eligible || !/\b(?:CASH\s+(?:DEP|DEPT|DEPOSIT)|BY\s+CASH)\b/i.test(row.tally_narration || '') || amount <= 2000) return [amount];
         const paise = Math.round(amount * 100);
         const count = Math.ceil(paise / 200000);
         if (count > 250) return [amount]; // flagged as rejected during analysis
@@ -7081,7 +7081,7 @@ clearPendingAtomicReceiptState();
 
         _suspenseParsedRows = _suspenseSourceRows.map(source => {
           const row = suspenseNormalizeRow(source, fy);
-          if (row.eligible && /\bCASH\s+DEPT\b/i.test(row.tally_narration || '') && row.source_amount > 2000) {
+          if (row.eligible && /\b(?:CASH\s+(?:DEP|DEPT|DEPOSIT)|BY\s+CASH)\b/i.test(row.tally_narration || '') && row.source_amount > 2000) {
             if (Math.ceil(Math.round(row.source_amount * 100) / 200000) > 250) {
               row.eligible = false;
               row.selected = false;
