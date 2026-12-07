@@ -7058,6 +7058,20 @@ clearPendingAtomicReceiptState();
         showToast('✅ Tally column mapping saved', 'success');
       }
 
+      // Keep one payload row per original Excel transaction. SQL owns splitting.
+      function suspenseCashSplitAmounts(row) {
+        const amount = Number(row.source_amount || 0);
+        if (!row.eligible || !/\bCASH\s+DEPT\b/i.test(row.tally_narration || '') || amount <= 2000) return [amount];
+        const paise = Math.round(amount * 100);
+        const count = Math.ceil(paise / 200000);
+        if (count > 250) return [amount]; // flagged as rejected during analysis
+        return Array.from({length: count}, (_, i) => Math.min(200000, paise - i * 200000) / 100);
+      }
+
+      function suspensePlannedReceiptCount(rows) {
+        return rows.reduce((sum, row) => sum + suspenseCashSplitAmounts(row).length, 0);
+      }
+
       async function suspenseBuildParsedRows() {
         const fy = document.getElementById('suspense-fy').value.trim();
 
@@ -7065,9 +7079,24 @@ clearPendingAtomicReceiptState();
           throw new Error('Saved mapping does not match the selected worksheet');
         }
 
-        _suspenseParsedRows = _suspenseSourceRows.map(row => suspenseNormalizeRow(row, fy));
+        _suspenseParsedRows = _suspenseSourceRows.map(source => {
+          const row = suspenseNormalizeRow(source, fy);
+          if (row.eligible && /\bCASH\s+DEPT\b/i.test(row.tally_narration || '') && row.source_amount > 2000) {
+            if (Math.ceil(Math.round(row.source_amount * 100) / 200000) > 250) {
+              row.eligible = false;
+              row.selected = false;
+              row.rejection_reason = 'CASH_SPLIT_LIMIT_EXCEEDED';
+              row.validation_flags.push(row.rejection_reason);
+            } else {
+              row.payment_method = 'Cash';
+              row.missing_fields = row.missing_fields.filter(x => x !== 'payment_method');
+            }
+          }
+          return row;
+        });
         _suspenseAnalysedFY = fy;
         suspenseRenderPreview();
+
       }
 
       function suspenseWarningBadges(row) {
@@ -7086,7 +7115,8 @@ clearPendingAtomicReceiptState();
 
         document.getElementById('suspense-analysis-stats').innerHTML = [
           ['Source Rows', _suspenseParsedRows.length, '📄'],
-          ['Eligible', eligible.length, '✅'],
+          ['Eligible Transactions', eligible.length, '✅'],
+          ['Planned Receipts', suspensePlannedReceiptCount(eligible), '🧾'],
           ['Ready', ready.length, '🟢'],
           ['Needs Review', needsReview.length, '🟠'],
           ['Rejected', rejected.length, '❌'],
@@ -7100,30 +7130,34 @@ clearPendingAtomicReceiptState();
         const filter = document.getElementById('suspense-preview-filter')?.value || 'all';
         const displayed = _suspenseParsedRows.filter(row => filter === 'all' ||
           (filter === 'eligible' && row.eligible) || (filter === 'rejected' && !row.eligible));
-        tbody.innerHTML = displayed.map(row => `
+        tbody.innerHTML = displayed.flatMap(row => {
+          const amounts = suspenseCashSplitAmounts(row);
+          return amounts.map((amount, i) => `
         <tr style="${row.eligible ? '' : 'background:#fff5f5;color:var(--muted);'}">
           <td><input type="checkbox" ${row.selected ? 'checked' : ''} ${row.eligible ? '' : 'disabled'}
+            title="Select or exclude the entire bank transaction"
             onchange="setSuspenseRowSelected(${row.source_row_number},this.checked)"></td>
-          <td class="mono">${row.source_row_number}</td>
+          <td class="mono">${row.source_row_number}${amounts.length > 1 ? `<br><small>Split ${i + 1}/${amounts.length}</small>` : ''}</td>
           <td>${suspenseEscape(row.donation_date || 'Unclear')}</td>
           <td>${suspenseEscape(row.donor_name || 'Unidentified Donor')}</td>
-          <td style="text-align:right">${row.source_amount ? '₹' + Number(row.source_amount).toLocaleString('en-IN') : '—'}</td>
+          <td style="text-align:right">${amount ? '₹' + amount.toLocaleString('en-IN') : '—'}${amounts.length > 1 ? `<br><small>Deposit ₹${Number(row.source_amount).toLocaleString('en-IN')}</small>` : ''}</td>
           <td class="mono">${suspenseEscape(row.payment_ref || '—')}</td>
           <td class="mono">${suspenseEscape(row.tally_voucher_no || '—')}</td>
           <td style="min-width:180px">${suspenseWarningBadges(row)}</td>
         </tr>
-      `).join('');
+      `);
+        }).join('');
 
         document.getElementById('suspense-preview-wrap').style.display = 'block';
         document.getElementById('suspense-preview-note').textContent =
-          `${displayed.length} of ${_suspenseParsedRows.length} rows shown. ${eligible.filter(r => r.selected).length} eligible rows selected for import. Rejected rows will not receive S numbers.`;
+          `${displayed.length} of ${_suspenseParsedRows.length} bank transactions shown. ${eligible.filter(r => r.selected).length} selected; ${suspensePlannedReceiptCount(eligible.filter(r => r.selected))} planned receipts. All splits of a transaction are selected together. Rejected rows will not receive S numbers.`;
         suspenseUpdateCreateButton();
       }
 
       function setSuspenseRowSelected(rowNumber, checked) {
         const row = _suspenseParsedRows.find(r => r.source_row_number === Number(rowNumber));
         if (row?.eligible) row.selected = Boolean(checked);
-        suspenseUpdateCreateButton();
+        suspenseRenderPreview();
       }
 
       function toggleAllSuspenseRows(checked) {
@@ -7138,26 +7172,29 @@ clearPendingAtomicReceiptState();
         const btn = document.getElementById('suspense-create-btn');
         if (!btn) return;
         btn.disabled = selected.length === 0;
-        btn.textContent = selected.length
-          ? `Create ${selected.length} Suspense Receipt${selected.length === 1 ? '' : 's'}`
+        const count = suspensePlannedReceiptCount(selected);
+        btn.textContent = count
+          ? `Create ${count} Suspense Receipt${count === 1 ? '' : 's'}`
           : 'No Eligible Rows Selected';
       }
 
       function downloadSuspensePreview() {
         if (!_suspenseParsedRows.length) { showToast('Analyse a file first', 'error'); return; }
-        const rows = _suspenseParsedRows.map(row => ({
+        const rows = _suspenseParsedRows.flatMap(row => suspenseCashSplitAmounts(row).map((amount, i, amounts) => ({
           'Import': row.selected ? 'YES' : 'NO',
           'Source Row': row.source_row_number,
+          'Split': `${i + 1}/${amounts.length}`,
+          'Original Deposit': row.source_amount || '',
           'Date': row.donation_date || '',
           'Candidate Donor': row.donor_name || '',
-          'Amount': row.source_amount || '',
+          'Amount': amount || '',
           'Payment Method': row.payment_method || '',
           'Reference': row.payment_ref || '',
           'Voucher': row.tally_voucher_no || '',
           'Review State': row.review_state,
-          'Warnings': [...row.validation_flags, ...row.missing_fields.map(x => `MISSING_${x}`)].join(', '),
+          'Warnings': [...row.validation_flags, ...row.missing_fields.filter(x => x !== 'donor_name').map(x => `MISSING_${x}`)].join(', '),
           'Rejection Reason': row.rejection_reason || '',
-        }));
+        })));
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Suspense Preview');
         XLSX.writeFile(wb, `VSD_Suspense_Preview_${todayStr()}.xlsx`);
@@ -7229,9 +7266,11 @@ clearPendingAtomicReceiptState();
         if (!selected.length) { showToast('Select at least one eligible row', 'error'); return; }
 
         const total = selected.reduce((sum, row) => sum + Number(row.source_amount || 0), 0);
-        if (!confirm(`Create ${selected.length} S-series receipts for FY ${fy}?\n\nTotal amount: ₹${total.toLocaleString('en-IN')}\nFund: ${SUSPENSE_FUND}`)) return;
+        const plannedCount = suspensePlannedReceiptCount(selected);
+        if (!confirm(`Create ${plannedCount} S-series receipts from ${selected.length} bank transactions for FY ${fy}?\n\nTotal amount: ₹${total.toLocaleString('en-IN')}\nFund: ${SUSPENSE_FUND}`)) return;
 
         const btn = document.getElementById('suspense-create-btn');
+
         const batchId = crypto.randomUUID();
         const safeName = suspenseSafeFileName(file.name);
         const storagePath = `${fy}/${batchId}/${Date.now()}_${safeName}`;
@@ -7266,11 +7305,20 @@ clearPendingAtomicReceiptState();
           // manually excluded rows. Only selected eligible rows omit force_reject_reason.
           const payloadRows = _suspenseParsedRows.map(suspenseImportPayloadRow);
           let finalResult = null;
-          for (let offset = 0; offset < payloadRows.length; offset += SUSPENSE_IMPORT_CHUNK_SIZE) {
-            const chunk = payloadRows.slice(offset, offset + SUSPENSE_IMPORT_CHUNK_SIZE);
-            const finalize = offset + chunk.length >= payloadRows.length;
-            btn.textContent = `⏳ Creating ${selected.length} receipt${selected.length === 1 ? '' : 's'} · processing ${Math.min(offset + chunk.length, payloadRows.length)} / ${payloadRows.length} source rows…`;
+          for (let offset = 0; offset < payloadRows.length;) {
+            let end = offset, estimated = 0;
+            while (end < payloadRows.length && end - offset < SUSPENSE_IMPORT_CHUNK_SIZE) {
+              const row = _suspenseParsedRows[end];
+              const weight = row.eligible && row.selected ? suspenseCashSplitAmounts(row).length : 1;
+              if (end > offset && estimated + weight > SUSPENSE_IMPORT_CHUNK_SIZE) break;
+              estimated += weight;
+              end++;
+            }
+            const chunk = payloadRows.slice(offset, end);
+            const finalize = end >= payloadRows.length;
+            btn.textContent = `⏳ Creating up to ${plannedCount} receipts · processing ${end} / ${payloadRows.length} source rows…`;
             finalResult = await suspenseInvoke('suspense-import', { batch, rows: chunk, finalize });
+            offset = end;
           }
 
           _lastSuspenseImportResult = finalResult;
@@ -7482,7 +7530,7 @@ clearPendingAtomicReceiptState();
 
         let query = _supa
           .from('suspense_receipts')
-          .select('id,receipt_no,financial_year,status,review_state,version,donation_date,final_amount,donor_name,payment_ref,tally_voucher_no,validation_flags,missing_fields,created_at,issued_receipt_no', { count: 'exact' })
+          .select('id,receipt_no,financial_year,status,review_state,version,donation_date,final_amount,donor_name,payment_ref,tally_voucher_no,validation_flags,missing_fields,created_at,issued_receipt_no,split_index,split_count', { count: 'exact' })
           .eq('financial_year', fy)
           .order('created_at', { ascending: false })
           .range(from, to);
@@ -7505,7 +7553,7 @@ clearPendingAtomicReceiptState();
         const rows = data || [];
         tbody.innerHTML = rows.length ? rows.map(row => `
         <tr>
-          <td class="mono"><strong>${suspenseEscape(row.receipt_no)}</strong></td>
+          <td class="mono"><strong>${suspenseEscape(row.receipt_no)}</strong>${row.split_count > 1 ? `<br><small>Split ${row.split_index}/${row.split_count}</small>` : ''}</td>
           <td>${row.donation_date ? fmtDate(row.donation_date) : '<span style="color:var(--danger)">Unclear</span>'}</td>
           <td>${suspenseEscape(row.donor_name || 'Unidentified Donor')}</td>
           <td style="text-align:right">₹${Number(row.final_amount || 0).toLocaleString('en-IN')}</td>
@@ -7594,15 +7642,19 @@ clearPendingAtomicReceiptState();
       }
 
       async function downloadSuspenseBatchResult(batchId) {
-        const { data, error } = await _supa
-          .from('suspense_import_row_results')
-          .select('source_row_number,row_status,receipt_no,errors,warnings,source_row_data,processed_at')
-          .eq('batch_id', batchId)
-          .order('source_row_number');
-        if (error) { showToast(error.message, 'error'); return; }
-
-        const rows = (data || []).map(row => ({
+        const data = [];
+        for (let offset = 0;; offset += 500) {
+          const { data: page, error } = await _supa
+            .from('suspense_import_row_results')
+            .select('source_row_number,split_index,split_count,row_status,receipt_no,errors,warnings,source_row_data,processed_at')
+            .eq('batch_id', batchId).order('source_row_number').order('split_index').range(offset, offset + 499);
+          if (error) { showToast(error.message, 'error'); return; }
+          data.push(...(page || []));
+          if (!page || page.length < 500) break;
+        }
+        const rows = data.map(row => ({
           'Source Row': row.source_row_number,
+          'Split': `${row.split_index}/${row.split_count}`,
           'Result': row.row_status,
           'Receipt No': row.receipt_no || '',
           'Errors': (row.errors || []).join(' | '),
@@ -7629,8 +7681,8 @@ clearPendingAtomicReceiptState();
         document.getElementById('suspense-review-version').value = data.version;
         document.getElementById('suspense-review-no').textContent = data.receipt_no;
         document.getElementById('suspense-source-batch').value = data.batch_id || '';
-        document.getElementById('suspense-source-row').value = data.source_row_number || '';
-        document.getElementById('suspense-source-amount').value = `₹${Number(data.source_amount || 0).toLocaleString('en-IN')}`;
+        document.getElementById('suspense-source-row').value = data.split_count > 1 ? `${data.source_row_number} (Split ${data.split_index}/${data.split_count})` : (data.source_row_number || '');
+        document.getElementById('suspense-source-amount').value = `₹${Number(data.source_amount || 0).toLocaleString('en-IN')}${data.split_count > 1 ? ` / Deposit ₹${Number(data.original_source_amount).toLocaleString('en-IN')}` : ''}`;
         document.getElementById('suspense-source-date-text').value = data.source_date_text || '';
         document.getElementById('suspense-source-party').value = data.tally_party_name || '';
         document.getElementById('suspense-source-voucher').value = data.tally_voucher_no || '';
@@ -7728,6 +7780,7 @@ clearPendingAtomicReceiptState();
         if (patch.donor_pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(patch.donor_pan)) throw new Error('Invalid PAN format');
         if (patch.donor_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(patch.donor_email)) throw new Error('Invalid email address');
         if (!patch.final_amount || patch.final_amount <= 0) throw new Error('Final amount must be positive');
+        if (_suspenseCurrentRecord?.split_count > 1 && patch.final_amount > 2000) throw new Error('A cash deposit split cannot exceed ₹2,000');
         if (forIssue) {
           if (!patch.donor_name) throw new Error('Donor name is required before issue');
           if (!patch.donation_date) throw new Error('Donation date is required before issue');
@@ -9469,8 +9522,14 @@ clearPendingAtomicReceiptState();
         if (fromDate) query = query.gte('donation_date', fromDate);
         if (toDate) query = query.lte('donation_date', toDate);
 
-        const { data: receipts, error } = await query;
-        if (error) { showToast('Error loading receipts: ' + error.message, 'error'); return; }
+        const receipts = [];
+        query = query.order('receipt_id');
+        for (let offset = 0;; offset += 500) {
+          const { data: page, error } = await query.range(offset, offset + 499);
+          if (error) { showToast('Error loading receipts: ' + error.message, 'error'); return; }
+          receipts.push(...(page || []));
+          if (!page || page.length < 500) break;
+        }
 
         // Match bank IDs against the primary reference AND every OCR candidate.
         // Avoid double-matching a receipt when the bank statement contains two IDs.
