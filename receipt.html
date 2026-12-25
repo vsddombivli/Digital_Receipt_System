@@ -338,6 +338,33 @@
       print-color-adjust: exact;
     }
 
+        /* Public receipt: responsive layout, including PDF capture. */
+    #receipt-preview { width: 100%; min-width: 0; overflow-wrap: anywhere; }
+    #receipt-preview .receipt-header > div { min-width: 0; }
+    #receipt-preview .receipt-meta { flex-wrap: wrap; gap: 4px 12px; }
+    #receipt-preview .receipt-donor table { table-layout: fixed; }
+    #receipt-preview .receipt-donor td:first-child { width: 34% !important; max-width: 130px; }
+    #receipt-preview .receipt-donor td { overflow-wrap: anywhere; }
+    #receipt-preview .receipt-pan-label { display: inline-block; margin-left: 8px; }
+    #receipt-preview .receipt-table { table-layout: fixed; }
+    #receipt-preview .receipt-table th:last-child { width: 24% !important; }
+    #receipt-preview .receipt-bank { gap: 16px; }
+    #receipt-preview .receipt-bank > div { flex: 1 1 0; min-width: 0; }
+    #receipt-preview .receipt-bank .bank-line { display: block; width: 100%; border-bottom: 1px solid #ccc; }
+    #receipt-preview .receipt-sigs { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+    #receipt-preview .receipt-sigs > div { min-width: 0; overflow-wrap: anywhere; }
+    #receipt-preview #receipt-qr-canvas { display: block; width: 100px !important; height: 100px !important; margin: 0 auto; }
+    @media screen and (max-width: 480px) {
+      body { padding: 12px 8px 32px; }
+      #receipt-preview .receipt-header { gap: 8px !important; padding: 10px 8px !important; }
+      #receipt-preview .receipt-header img { height: 46px !important; }
+      #receipt-preview .receipt-meta, #receipt-preview .receipt-donor,
+      #receipt-preview .receipt-bank, #receipt-preview .receipt-sigs { padding-left: 8px !important; padding-right: 8px !important; }
+      #receipt-preview .receipt-pan-label { margin-left: 0; display: block; }
+      #receipt-preview .receipt-table th, #receipt-preview .receipt-table td { padding: 5px 6px; }
+      #receipt-preview .receipt-sigs { gap: 6px; }
+    }
+
     @media print {
       .receipt-actions {
         display: none;
@@ -412,7 +439,7 @@
       </div>
 
       <!-- RECEIPT NO & DATE -->
-      <div
+      <div class="receipt-meta"
         style="display:flex;justify-content:space-between;align-items:center;padding:8px 16px;border-bottom:1px solid var(--pink-border);background:var(--pink-light);">
         <div style="font-size:0.95rem;">Receipt No. <strong id="r-no"
             style="font-family:'DM Mono',monospace;color:#c0306a;font-size:1.05rem;">D00001</strong></div>
@@ -420,7 +447,7 @@
       </div>
 
       <!-- DONOR INFO -->
-      <div style="padding:8px 16px;border-bottom:1px solid var(--pink-border);">
+      <div class="receipt-donor" style="padding:8px 16px;border-bottom:1px solid var(--pink-border);">
         <table style="width:100%;border-collapse:collapse;font-size:0.92rem;">
           <tr>
             <td style="color:var(--muted);width:130px;padding:2px 0;">Mr. / Ms. / M/s.</td>
@@ -434,7 +461,7 @@
             <td style="color:var(--muted);padding:2px 0;">Phone / Mobile</td>
             <td>
               <span id="r-mobile">–</span>
-              <span style="margin-left:60px;color:var(--muted);">PAN NO.</span>
+              <span class="receipt-pan-label" style="color:var(--muted);">PAN NO.</span>
               <span id="r-pan" style="margin-left:6px;">–</span>
             </td>
           </tr>
@@ -474,19 +501,15 @@
       </div>
 
       <!-- BANK -->
-      <div
-        style="padding:6px 16px;border-bottom:1px dashed var(--pink-border);font-size:0.88rem;display:flex;gap:40px;">
-        <div style="flex:1"><span style="color:var(--muted);">Bank </span><span id="r-bank-name"
-            style="font-weight:600;"></span><span
-            style="display:inline-block;width:200px;border-bottom:1px solid #ccc;"></span></div>
-        <div style="flex:1"><span style="color:var(--muted);">Branch </span><span id="r-branch-name"
-            style="font-weight:600;"></span><span
-            style="display:inline-block;width:180px;border-bottom:1px solid #ccc;"></span></div>
+      <div class="receipt-bank">
+        <div><span style="color:var(--muted);">Bank </span><span id="r-bank-name"
+            style="font-weight:600;"></span><span class="bank-line"></span></div>
+        <div><span style="color:var(--muted);">Branch </span><span id="r-branch-name"
+            style="font-weight:600;"></span><span class="bank-line"></span></div>
       </div>
 
       <!-- SIGNATURES + QR -->
-      <div
-        style="padding:10px 16px;border-bottom:1px dashed var(--pink-border);display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:end;">
+      <div class="receipt-sigs">
         <!-- Donor sig -->
         <div style="text-align:center;">
           <div style="font-size:0.92rem;font-weight:600;color:var(--ink);margin-bottom:28px;" id="r-donor-sig"></div>
@@ -495,7 +518,7 @@
         </div>
         <!-- QR Code center -->
         <div style="text-align:center;">
-          <canvas id="receipt-qr-canvas" width="160" height="160" style="width:160px;height:160px;"></canvas>
+          <canvas id="receipt-qr-canvas" width="100" height="100"></canvas>
           <!-- <div style="font-size:0.65rem;color:var(--muted);font-weight:600;margin-top:2px;">VARDHMAN SANSKAR DHAM</div> -->
         </div>
         <!-- Receiver sig -->
@@ -609,14 +632,28 @@
         new QRious({
           element: document.getElementById('receipt-qr-canvas'),
           value: 'upi://pay?pa=msvardhamansanskardham.eazypay2@icici&pn=M/S.VARDHAMAN SANSKAR DHAM&cu=INR',
-          size: 100,
+          size: 200,
         });
       } catch (e) { }
     }
 
     async function downloadPDF() {
       const el = document.getElementById('receipt-preview');
-      const canvas = await html2canvas(el, { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false });
+            // Capture a consistent desktop-width receipt, independent of phone viewport.
+      if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      const canvas = await html2canvas(el, {
+        scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false,
+        windowWidth: 720, scrollX: 0, scrollY: 0,
+        onclone: async (doc) => {
+          const wrap = doc.getElementById('receipt-wrap');
+          const preview = doc.getElementById('receipt-preview');
+          wrap.style.width = '680px';
+          wrap.style.maxWidth = 'none';
+          preview.style.width = '680px';
+          preview.style.maxWidth = 'none';
+          if (doc.fonts && doc.fonts.ready) await doc.fonts.ready;
+        }
+      });
       const imgData = canvas.toDataURL('image/jpeg', 0.85);
       const { jsPDF } = window.jspdf;
       const pdfW = 148;
