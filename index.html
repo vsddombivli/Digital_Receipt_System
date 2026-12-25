@@ -4720,7 +4720,7 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
       }
 
       // BotBiz: enable only after the signed webhook and worker release checks pass.
-      const VSD_BOTBIZ_AUTO_WHATSAPP = false;
+      const VSD_BOTBIZ_AUTO_WHATSAPP = true;
       function vsdSyncWaRecipient(reset = false) {
         const mobile = document.getElementById('donor-mobile');
         const same = document.getElementById('vsd-wa-same');
