@@ -1830,16 +1830,11 @@
             <label>Mobile Number (Recommended)</label>
             <input type="tel" id="donor-mobile" placeholder="98XXXXXXXX">
             <div class="helper-text">Receipt mobile number (optional)</div>
-            <div id="vsd-wa-recipient" hidden style="margin-top:8px">
-              <label style="display:flex;align-items:center;gap:8px;font-size:13px">
-                <input type="checkbox" id="vsd-wa-same" disabled style="width:auto" onchange="vsdSyncWaRecipient()">
-                Send receipt to same number on WhatsApp
-              </label>
-              <label for="vsd-wa-other" style="font-size:13px">Different WhatsApp number (optional)</label>
+            <div id="vsd-wa-recipient" style="margin-top:8px">
+              <label for="vsd-wa-other" style="font-size:13px">WhatsApp number (optional)</label>
               <input type="tel" id="vsd-wa-other" maxlength="10" inputmode="numeric"
                 placeholder="10-digit WhatsApp number" autocomplete="off">
-              <div class="helper-text">Leave both options blank to skip. Select or enter a number only with the
-                recipient's consent and donor authorization.</div>
+              <div class="helper-text">Copied from receipt mobile. Change or clear it if needed. By generating with a number, you confirm recipient consent and donor authorization. Blank = no automatic message.</div>
             </div>
           </div>
           <div class="form-group">
@@ -1910,9 +1905,13 @@
           </div>
           <div class="form-group full" id="screenshot-group">
             <label>Payment Screenshot <span class="required">*</span></label>
-            <input type="file" id="payment-screenshot" accept="image/*"
-              style="font-family:'EB Garamond',serif;padding:8px;border:1.5px dashed var(--border);border-radius:7px;width:100%;background:#fff;"
-              onclick="this.value=''" onchange="extractTransactionId(this)">
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
+              <button type="button" class="btn btn-secondary" onclick="document.getElementById('payment-camera').click()">📷 Take Photo</button>
+              <button type="button" class="btn btn-secondary" onclick="document.getElementById('payment-screenshot').click()">🖼 Choose File</button>
+            </div>
+            <input type="file" id="payment-camera" accept="image/*" capture="environment" hidden onchange="vsdPaymentFileChanged(this)">
+            <input type="file" id="payment-screenshot" accept="image/*" hidden onchange="vsdPaymentFileChanged(this)">
+            <div class="helper-text" id="vsd-payment-filename"></div>
             <div class="helper-text" id="vision-status">Upload payment screenshot — Transaction ID will be auto-filled
             </div>
           </div>
@@ -2538,7 +2537,7 @@
               <div class="card">
                 <div class="card-title">📤 Bulk WhatsApp — End of Day</div>
                 <p style="color:var(--muted);font-size:0.93rem;margin-bottom:18px">
-                  Pending receipts (donors with mobile, not yet sent today) listed below.
+                  Pending receipts with saved WhatsApp numbers; queued, accepted and uncertain requests are excluded.
                 </p>
                 <div id="bulk-list"></div>
                 <div id="bulk-empty" style="text-align:center;padding:30px;color:var(--muted);display:none">🎉 All
@@ -4712,48 +4711,49 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
         return { url: data.url, path: data.public_id };
       }
       async function uploadScreenshot(requestId) {
-        const file = document.getElementById('payment-screenshot')?.files?.[0];
+        const file = vsdPaymentFileInput()?.files?.[0];
         if (!file) return null;
         const compressedBlob = await compressImage(file, 800, 0.7);
         const jpg = new File([compressedBlob], 'payment.jpg', { type: 'image/jpeg' });
         return await vsdCloudinaryUpload(jpg, 'payment-screenshot', requestId);
       }
 
-      // BotBiz: enable only after the signed webhook and worker release checks pass.
-      const VSD_BOTBIZ_AUTO_WHATSAPP = true;
+      // BotBiz V3: private recipient storage, explicit editable recipient.
+      let vsdWaEdited = false;
+      function vsdNormalizeWa(value) {
+        const raw = String(value ?? '').trim();
+        const digits = raw.replace(/[\s()+-]/g, '');
+        return /^91[6-9]\d{9}$/.test(digits) ? digits : /^[6-9]\d{9}$/.test(digits) ? '91'+digits : '';
+      }
       function vsdSyncWaRecipient(reset = false) {
         const mobile = document.getElementById('donor-mobile');
-        const same = document.getElementById('vsd-wa-same');
-        const other = document.getElementById('vsd-wa-other');
-        const box = document.getElementById('vsd-wa-recipient');
-        if (!mobile || !same || !other || !box) return;
-        box.hidden = !VSD_BOTBIZ_AUTO_WHATSAPP;
-        const valid = /^[6-9]\d{9}$/.test(mobile.value.trim());
-        if (reset || !valid || !VSD_BOTBIZ_AUTO_WHATSAPP) same.checked = false;
-        if (reset) other.value = '';
-        same.disabled = !valid || !VSD_BOTBIZ_AUTO_WHATSAPP;
-        if (same.checked) other.value = '';
-        other.disabled = same.checked || !VSD_BOTBIZ_AUTO_WHATSAPP;
+        const wa = document.getElementById('vsd-wa-other');
+        if (!mobile || !wa) return;
+        if (reset) vsdWaEdited = false;
+        if (!vsdWaEdited) wa.value = vsdNormalizeWa(mobile.value).slice(2);
       }
-      function vsdSelectedWaPhone(mobile) {
-        if (!VSD_BOTBIZ_AUTO_WHATSAPP) return '';
-        const same = document.getElementById('vsd-wa-same');
-        const other = document.getElementById('vsd-wa-other');
-        const number = same.checked ? mobile : other.value.trim();
-        if (number && !/^[6-9]\d{9}$/.test(number)) throw new Error('WhatsApp number must be 10 digits starting with 6-9');
-        return number ? '91' + number : '';
+      function vsdSelectedWaPhone() {
+        const raw = document.getElementById('vsd-wa-other').value.trim();
+        const number = vsdNormalizeWa(raw);
+        if (raw && !number) throw new Error('WhatsApp number must be a valid 10-digit Indian mobile number');
+        return number;
       }
-      document.getElementById('donor-mobile').addEventListener('input', () => vsdSyncWaRecipient(true));
-      document.getElementById('donor-name').addEventListener('input', () => vsdSyncWaRecipient(true));
+      document.getElementById('donor-mobile').addEventListener('input', () => vsdSyncWaRecipient());
+      document.getElementById('vsd-wa-other').addEventListener('input', () => { vsdWaEdited = true; });
       vsdSyncWaRecipient(true);
+      let vsdPaymentInputId = 'payment-screenshot';
+      function vsdPaymentFileInput() { return document.getElementById(vsdPaymentInputId); }
+      function vsdPaymentFileChanged(input) {
+        if (!input.files?.length) return;
+        vsdPaymentInputId = input.id;
+        document.getElementById(input.id === 'payment-camera' ? 'payment-screenshot' : 'payment-camera').value = '';
+        document.getElementById('vsd-payment-filename').textContent = input.files[0].name;
+        extractTransactionId(input);
+      }
       async function invokeAtomicReceipt(requestId, payload, whatsappPhone = '') {
-        const rpcName = whatsappPhone ? 'vsd_create_receipt_with_whatsapp' : 'create_online_receipt_atomic';
-        const { data, error } = await _supa.rpc(rpcName, {
-          p_request_id: requestId,
-          p_payload: payload,
-          ...(whatsappPhone ? { p_whatsapp_phone: whatsappPhone } : {}),
+        const { data, error } = await _supa.rpc('vsd_create_receipt_wa_v3', {
+          p_request_id: requestId, p_payload: payload, p_whatsapp_phone: whatsappPhone
         });
-
         if (error) throw new Error(error.message || 'Atomic receipt creation failed');
         if (!data?.receipt) throw new Error('Database did not return the created receipt');
         return data;
@@ -4826,7 +4826,7 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
         if (!donationDate) { showToast('Select donation date', 'error'); return; }
 
         const paymentRef = document.getElementById('payment-ref').value.trim();
-        const screenshotInput = document.getElementById('payment-screenshot');
+        const screenshotInput = vsdPaymentFileInput();
         if (selectedPayment !== 'Cash') {
           if (!paymentRef) {
             showToast(`Transaction / Ref No. is mandatory for ${selectedPayment}`, 'error');
@@ -4903,17 +4903,18 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
           if (typeof pendingState.waPhone !== 'string') {
             pendingState.waPhone = whatsappPhone;
             writePendingAtomicReceiptState(pendingState);
-          } else if (pendingState.waPhone !== whatsappPhone && VSD_BOTBIZ_AUTO_WHATSAPP) {
+          } else if (pendingState.waPhone !== whatsappPhone) {
             throw new Error('WhatsApp choice differs from the pending receipt request. Restore the original choice to retry safely; contact Finance to reconcile before changing it.');
           }
           btn.textContent = '⏳ Creating receipt atomically…';
           const result = await invokeAtomicReceipt(pendingState.requestId, {
             ...basePayload,
             screenshot_url: selectedPayment === 'Cash' ? null : pendingState.screenshotUrl,
-          }, VSD_BOTBIZ_AUTO_WHATSAPP ? pendingState.waPhone : '');
+          }, pendingState.waPhone);
 
           const receipt = toReceipt(result.receipt);
           receipt.whatsappQueued = result.whatsapp_queued === true;
+          receipt.whatsappPhone = result.whatsapp_phone ?? null;
           lastReceipt = receipt;
           // Persist ALL OCR IDs without changing the atomic receipt-numbering RPC.
           // A failed metadata save does not create another receipt on retry.
@@ -4928,7 +4929,6 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
             }
           }
           clearPendingAtomicReceiptState();
-          vsdSyncWaRecipient(true);
 
           renderReceiptPreview(receipt);
           document.getElementById('receipt-wrap').classList.add('show');
@@ -4941,6 +4941,8 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
           );
           if (receipt.whatsappQueued) {
             showToast(`✅ Receipt ${receipt.id} saved; WhatsApp queued (delivery not yet confirmed).`, 'success');
+          } else if (receipt.whatsappPhone) {
+            showToast(`Receipt ${receipt.id} saved; WhatsApp number saved but not queued. Use Msg to send.`, 'error');
           }
           await updateCounter();
           btn.innerHTML = '✅ Receipt Generated';
@@ -5510,7 +5512,9 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
       }
 
       async function shareReceiptForRecord(r) {
-        if (r.whatsappQueued && !confirm('Automatic WhatsApp is already queued for this receipt. Send manually as well? This may duplicate the message.')) return;
+        let status;
+        try { status = (await vsdWaStatuses([r.id])).get(r.id); } catch(e) { showToast(e.message, 'error'); return; }
+        if (['queued','sending','accepted','review'].includes(status?.state) && !confirm('An automatic WhatsApp request exists. Manual sharing may duplicate the message. Continue?')) return;
         const shareLink = r.share_token
           ? `\n\n📥 Download your receipt anytime:\nhttps://vsddombivli.github.io/Digital_Receipt_System/receipt.html?id=${r.id}&token=${r.share_token}`
           : '';
@@ -5541,10 +5545,9 @@ CREATE POLICY "admin_all" ON user_profiles FOR ALL USING (
           }
         }
 
-        // Fallback — WhatsApp URL with text only
-        if (r.mobile) {
-          const mobile = r.mobile.replace(/\D/g, '');
-          const num = mobile.startsWith('91') ? mobile : '91' + mobile;
+        // Fallback — use the authorized saved recipient, not donor identity.
+        const num = await vsdManualWaNumber(r);
+        if (num) {
           window.open(`https://wa.me/${num}?text=${encodeURIComponent(msg)}`, '_blank');
           await dbMarkWA(r.id);
           showToast('WhatsApp opened — attach receipt image manually', 'success');
@@ -5602,11 +5605,7 @@ _Vardhman Sanskar Dham | PAN: AAA-TV-2881J | 80G Exemption_`);
       }
       */
       async function sendTextById(id) {
-        const all = await dbLoad();
-        const r = all.find(x => x.id === id);
-        if (!r || !r.mobile) { showToast('No mobile number', 'error'); return; }
-        await sendTextToMobile(r);
-        renderTable();
+        await vsdQueueExistingWa(id);
       }
 
       async function sendImageById(id) {
@@ -5839,7 +5838,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
           <td style="padding:8px">${v}</td></tr>`).join('')}
     </table>
     <div class="btn-row" style="margin-top:16px">
-      <button class="btn btn-whatsapp btn-sm" onclick="sendWAById('${r.id}');closeModal()">💬 Send WhatsApp</button>
+      <button class="btn btn-whatsapp btn-sm" onclick="vsdQueueExistingWa('${r.id}');closeModal()">💬 Send WhatsApp</button>
     </div>`;
         document.getElementById('view-modal').classList.add('show');
       }
@@ -5848,38 +5847,63 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
       // ══════════════════════════════
       //  BULK WHATSAPP
       // ══════════════════════════════
-      async function renderBulk() {
-        const list = document.getElementById('bulk-list');
-        const empty = document.getElementById('bulk-empty');
-        list.innerHTML = '<p style="color:var(--muted);padding:16px">⏳ Loading…</p>';
-
-        const all = await dbLoad({ date: todayStr() });
-        const records = all.filter(r => r.mobile && !r.waSent);
-
-        if (!records.length) { list.innerHTML = ''; empty.style.display = 'block'; return; }
-        empty.style.display = 'none';
-        list.innerHTML = `
-    <div style="margin-bottom:14px">
-      <button class="btn btn-whatsapp" onclick="sendAllWA()">💬 Send to All ${records.length} Donors</button>
-    </div>
-    <div class="table-wrap"><table class="data-table">
-      <thead><tr><th>Receipt</th><th>Donor</th><th>Mobile</th><th>Amount</th><th>Action</th></tr></thead>
-      <tbody>${records.map(r => `
-        <tr>
-          <td class="mono">${r.id}</td><td>${r.donor}</td><td>${r.mobile || '–'}</td>
-          <td>₹${r.total.toLocaleString('en-IN')}</td>
-          <td><button class="btn btn-whatsapp btn-sm" onclick="sendWAById('${r.id}')">💬 Send</button></td>
-        </tr>`).join('')}
-      </tbody>
-    </table></div>`;
+      async function vsdWaStatuses(ids) {
+        const map = new Map();
+        for (let i=0; i<ids.length; i+=500) {
+          const {data,error} = await _supa.rpc('vsd_wa_recipient_status',{p_ids:ids.slice(i,i+500)});
+          if(error) throw new Error(error.message);
+          for(const item of data || []) map.set(item.receipt_no,item);
+        }
+        return map;
       }
-
+      async function vsdManualWaNumber(r) {
+        try {
+          const item=(await vsdWaStatuses([r.id])).get(r.id);
+          if(!item) throw new Error('Recipient access denied');
+          if(item.phone) return item.phone;
+          const entered=prompt('Enter authorized WhatsApp recipient (10 digits). Leave blank to cancel.', '');
+          return vsdNormalizeWa(entered);
+        } catch(e) { showToast(e.message,'error'); return ''; }
+      }
+      async function vsdQueueExistingWa(id) {
+        try {
+          const item = (await vsdWaStatuses([id])).get(id);
+          if(!item) throw new Error('Receipt access denied');
+          if(['queued','sending','review'].includes(item.state)) throw new Error('Existing pending or uncertain request. Check queue before retrying.');
+          const entered=prompt('WhatsApp number for '+id+' (confirm donor authorization and recipient consent):', (item.phone || '').slice(2));
+          if(entered===null) return;
+          const number=vsdNormalizeWa(entered);
+          if(!number) throw new Error('Valid WhatsApp number required');
+          const resend=item.state==='accepted' || item.manual_shared===true;
+          if(resend && !confirm('This receipt was previously accepted or manually shared. Send another message?')) return;
+          const {error}=await _supa.rpc('vsd_wa_enqueue_existing',{p_receipt:id,p_phone:number,p_resend:resend});
+          if(error) throw new Error(error.message);
+          showToast('WhatsApp queued for '+id+'; delivery not confirmed','success');
+          await renderBulk();
+        } catch(e) { showToast(e.message,'error'); }
+      }
+      let vsdBulkPending=[];
+      async function renderBulk() {
+        const list=document.getElementById('bulk-list'), empty=document.getElementById('bulk-empty');
+        if(!list || !empty) return;
+        vsdBulkPending=[]; empty.style.display='none'; list.textContent='Loading…';
+        try {
+          const all=await dbLoad({date:todayStr()});
+          const records=all.filter(r=>!r.waSent && r.status==='valid' && r.source_type==='online');
+          const statuses=await vsdWaStatuses(records.map(r=>r.id));
+          const eligible=records.filter(r=>{const item=statuses.get(r.id);return item?.phone && item.state==null && !item.manual_shared;});
+          vsdBulkPending=eligible.map(r=>r.id);
+          list.replaceChildren();
+          if(!eligible.length){empty.style.display='block';empty.textContent='No eligible unsent receipts with a saved WhatsApp number today.';return;}
+          const send=document.createElement('button');send.className='btn btn-whatsapp';send.textContent='Queue all '+eligible.length+' receipts';send.onclick=sendAllWA;list.append(send);
+          for(const r of eligible){const row=document.createElement('div');row.style.cssText='display:flex;gap:10px;align-items:center;padding:8px 0;flex-wrap:wrap';const text=document.createElement('span');text.textContent=r.id+' | '+r.donor+' | '+statuses.get(r.id).phone.slice(2)+' | ₹'+r.total.toLocaleString('en-IN');const btn=document.createElement('button');btn.className='btn btn-whatsapp btn-sm';btn.textContent='Send';btn.onclick=()=>vsdQueueExistingWa(r.id);row.append(text,btn);list.append(row);}
+        }catch(e){list.textContent='Unable to load WhatsApp queue: '+e.message;}
+      }
       async function sendAllWA() {
-        const all = await dbLoad({ date: todayStr() });
-        const pending = all.filter(r => r.mobile && !r.waSent);
-        pending.forEach((r, i) => setTimeout(() => sendWAFor(r), i * 2000));
-        showToast(`Opening WhatsApp for ${pending.length} donors…`);
-        setTimeout(() => renderBulk(), pending.length * 2000 + 1000);
+        const ids=[...vsdBulkPending];if(!ids.length || !confirm('Queue '+ids.length+' receipts to their saved authorized WhatsApp numbers?'))return;
+        vsdBulkPending=[];let ok=0,failed=0;
+        for(const id of ids){try{const {error}=await _supa.rpc('vsd_wa_enqueue_existing',{p_receipt:id,p_phone:null,p_resend:false});if(error)failed++;else ok++;}catch{failed++;}}
+        showToast(ok+' queued; '+failed+' not queued. Check queue status.',failed?'error':'success');await renderBulk();
       }
 
       // ══════════════════════════════
@@ -5980,8 +6004,10 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
       //  HELPERS
       // ══════════════════════════════
       function clearForm() {
-        ['donor-name', 'donor-addr', 'donor-mobile', 'donor-email', 'payment-ref', 'bank-name', 'branch-name', 'payment-screenshot'].forEach(id => document.getElementById(id).value = '');
+        ['donor-name', 'donor-addr', 'donor-mobile', 'donor-email', 'payment-ref', 'bank-name', 'branch-name', 'payment-screenshot', 'payment-camera'].forEach(id => document.getElementById(id).value = '');
         vsdSyncWaRecipient(true);
+        vsdPaymentInputId = 'payment-screenshot';
+        document.getElementById('vsd-payment-filename').textContent = '';
         document.getElementById('donor-pan').value = ''; document.getElementById('donor-pan').disabled = false;
         document.getElementById('donation-date').value = todayStr();
         document.getElementById('total-amount').value = '';
@@ -10339,7 +10365,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
           case 'edit': editReceipt(id); break;
           case 'pdf': downloadById(id, 'pdf'); break;
           case 'screenshot': r && r.screenshot_url ? window.open(r.screenshot_url, '_blank') : showToast('No screenshot', 'error'); break;
-          case 'text': r && r.mobile ? sendTextById(id) : showToast('No mobile number', 'error'); break;
+          case 'text': sendTextById(id); break;
           case 'image': sendWAById(id); break;
           case 'invalid': markReceiptStatus(id, 'invalid'); break;
           case 'duplicate': markReceiptStatus(id, 'duplicate'); break;
@@ -10702,25 +10728,19 @@ _Vardhman Sanskar Dham, Mumbai_`;
       }
 
       function renderShareButtons(r) {
-        const wrap = document.getElementById('share-btn-wrap');
-        if (!wrap) return;
-        if (r && r.mobile) {
-          wrap.innerHTML = `
-      <button class="btn btn-whatsapp" onclick="if(lastReceipt)sendTextToMobile(lastReceipt)">💬 Send Message</button>
+        const wrap=document.getElementById('share-btn-wrap');if(!wrap)return;
+        wrap.innerHTML=`<button class="btn btn-whatsapp" onclick="if(lastReceipt)vsdQueueExistingWa(lastReceipt.id)">💬 Send / Resend WhatsApp</button>
+      <button class="btn btn-secondary" onclick="if(lastReceipt)sendTextToMobile(lastReceipt)">Manual message</button>
       <button class="btn btn-secondary" onclick="if(lastReceipt)shareImageOnly(lastReceipt)">🖼️ Share Image</button>`;
-        } else {
-          wrap.innerHTML = `
-      <button class="btn btn-whatsapp" onclick="if(lastReceipt)shareReceiptForRecord(lastReceipt)">💬 Share Image + Text</button>`;
-        }
       }
-
       async function sendTextToMobile(r) {
-        const msg = buildWAMessage(r);
-        const mobile = r.mobile.replace(/\D/g, '');
-        const num = mobile.startsWith('91') ? mobile : '91' + mobile;
-        window.open(`https://wa.me/${num}?text=${encodeURIComponent(msg)}`, '_blank');
-        await dbMarkWA(r.id);
-        showToast('✅ WhatsApp opened to donor!', 'success');
+        try {
+          const status=(await vsdWaStatuses([r.id])).get(r.id);
+          if(['queued','sending','accepted','review'].includes(status?.state) && !confirm('Automatic WhatsApp already requested. Manual sending may duplicate it. Continue?')) return;
+          const num=await vsdManualWaNumber(r);if(!num)return;
+          window.open(`https://wa.me/${num}?text=${encodeURIComponent(buildWAMessage(r))}`, '_blank');
+          await dbMarkWA(r.id);showToast('WhatsApp opened (delivery not confirmed)','success');
+        } catch(e){showToast(e.message,'error');}
       }
 
       async function shareImageOnly(r) {
