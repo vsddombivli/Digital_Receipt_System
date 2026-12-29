@@ -1790,6 +1790,7 @@
       }
     }
   </style>
+  <link rel="stylesheet" href="vsd-cash-stage4.css?v=1">
 </head>
 
 <body>
@@ -1869,6 +1870,8 @@
     <button class="tab-btn" id="tab-btn-stats" onclick="switchTab('stats')" style="display:none">📊 Summary</button>
     <button class="tab-btn" id="tab-btn-admin" onclick="switchTab('admin')" style="display:none">⚙️ Admin</button>
     <button class="tab-btn" id="tab-btn-finance" onclick="switchTab('finance')" style="display:none">💰 Finance</button>
+    <button class="tab-btn" id="tab-btn-finance" onclick="switchTab('finance')" style="display:none">💰 Finance</button>
+    <button class="tab-btn" id="tab-btn-cash" onclick="switchTab('cash')">💵 Cash Management</button>
   </div>
 
   <div class="main">
@@ -2292,6 +2295,11 @@
           📱 Image downloaded! Now open WhatsApp → attach the downloaded image → send to donor.
         </div>
       </div>
+    </div>
+
+    <!-- CASH MANAGEMENT TAB -->
+    <div class="panel" id="tab-cash">
+      <div id="vsd-cash-root"><p>Cash module loading…</p></div>
     </div>
 
     <!-- ALL RECORDS TAB -->
@@ -2974,6 +2982,11 @@
                     <input type="date" id="recon-to" style="flex:1;min-width:120px;box-sizing:border-box;">
                   </div>
                 </div>
+              </div>
+              <div class="form-group" style="margin-bottom:12px">
+                <label for="vsd-cash-recon-bank">Bank name for verified cash deposits</label>
+                <input id="vsd-cash-recon-bank" type="text" maxlength="120" value="ICICI" placeholder="Exact bank name used in cash deposits">
+                <small>Clear to run noncash reconciliation only. Cash deposits match only after Finance verification, with exact bank reference, date and amount.</small>
               </div>
               <button class="btn btn-primary" onclick="runReconciliation()">🔍 Run Reconciliation</button>
             </div>
@@ -5200,6 +5213,10 @@
         const activeBtn = document.querySelector(`[onclick="switchTab('${id}')"]`);
         if (activeBtn) activeBtn.classList.add('active');
         if (id === 'records') renderTable(1);
+        if (id === 'cash') {
+          if (window.VsdCash4) void window.VsdCash4.open();
+          else document.getElementById('vsd-cash-root').textContent = 'Cash module unavailable. Check that both Stage 4 assets were uploaded.';
+        }
         if (id === 'bulk') renderBulk();
         if (id === 'stats') renderStats();
         if (id === 'admin' && ['superadmin', 'admin'].includes(currentRole)) {
@@ -5829,6 +5846,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         }
 
         renderPagination(_totalRecords);
+        if (window.VsdCash4) void window.VsdCash4.decorateRecords(_selectedRecordData);
       }
 
       function renderPagination(total) {
@@ -6399,6 +6417,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
       }
 
       function showLoginScreen() {
+        window.VsdCash4?.reset();
         document.getElementById('login-screen').style.display = 'flex';
         document.querySelector('.app-header').style.display = 'none';
         document.querySelector('.tabs').style.display = 'none';
@@ -10128,6 +10147,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         const dateCol = headers.find(h => /^transaction date$/i.test(h)) || headers.find(h => /value date/i.test(h));
         const remarkCol = headers.find(h => /transaction remarks/i.test(h));
         const depCol = headers.find(h => /deposit amt/i.test(h));
+        const cashTxnCol = headers.find(h => /^tran(?:saction)?[. ]*id$/i.test(h));
 
         function extractRef(remark) {
           remark = String(remark || '');
@@ -10153,6 +10173,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
             Description: row[remarkCol] || '',
             Amount: dep,
             Reference: extractRef(row[remarkCol]),
+            BankTransactionId: cashTxnCol ? String(row[cashTxnCol] ?? '').trim() : '',
           });
         });
         return converted;
@@ -10188,7 +10209,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         const toDate = document.getElementById('recon-to').value;
 
         let query = _supa.from('receipts')
-          .select('receipt_id, donor_name, total_amount, payment_ref, payment_reference_ids, donation_date, payment_method, status')
+          .select('receipt_id, donor_name, total_amount, payment_ref, payment_reference_ids, donation_date, payment_method, status, source_type')
           .neq('status', 'invalid')
           .not('payment_ref', 'is', null);
 
@@ -10200,7 +10221,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         for (let offset = 0; ; offset += 500) {
           const { data: page, error } = await query.range(offset, offset + 499);
           if (error) { showToast('Error loading receipts: ' + error.message, 'error'); return; }
-          receipts.push(...(page || []));
+          receipts.push(...(page || []).filter(r => !(r.source_type === 'online' && String(r.payment_method).trim().toLowerCase() === 'cash')));
           if (!page || page.length < 500) break;
         }
 
@@ -10215,13 +10236,47 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
             receiptByRef.get(ref).set(r.receipt_id, r);
           }
         });
+        const cashBank = document.getElementById('vsd-cash-recon-bank')?.value.trim() || '';
+        let cashDeposits = [];
+        if (cashBank) {
+          try {
+            if (!window.VsdCash4) throw new Error('Cash module unavailable');
+            cashDeposits = window.VsdCash4.reconDepositRows(await window.VsdCash4.verifiedDeposits(cashBank, fromDate, toDate));
+          } catch (e) { showToast('Cash reconciliation unavailable: ' + e.message, 'error'); return; }
+        }
+        const cashByRef = new Map();
+        cashDeposits.forEach(r => {
+          const k = normalizeRef(r.payment_ref);
+          if (!cashByRef.has(k)) cashByRef.set(k, []);
+          cashByRef.get(k).push(r);
+        });
         const matched = [], unmatchedBank = [], unmatchedReceipt = [], mismatch = [];
         const matchedReceiptIds = new Set();
         bankRows.forEach(row => {
           const ref = normalizeRef(row.Reference);
           const bankAmt = parseFloat(row.Amount || 0);
-          if (!ref) { unmatchedBank.push({ ...row, reason: 'No reference number' }); return; }
           const group = [...(receiptByRef.get(ref)?.values() || [])];
+          const cashKeys = [...new Set([ref, normalizeRef(row.BankTransactionId)].filter(Boolean))];
+          const cash = [...new Map(cashKeys.flatMap(k => cashByRef.get(k) || []).map(r => [r.receipt_id, r])).values()];
+          if (cash.length) {
+            if (cash.length !== 1 || group.length || cashKeys.some(k => (receiptByRef.get(k)?.size || 0) > 0)) {
+              unmatchedBank.push({ ...row, reason: 'Cash deposit / receipt reference conflict — manual review required' }); return;
+            }
+            const receipt = cash[0];
+            const bankDate = suspenseParseDate(row.Date);
+            const exactAmount = Number(String(row.Amount ?? '').replace(/,/g, '').trim());
+            if (matchedReceiptIds.has(receipt.receipt_id) || !bankDate || bankDate !== receipt.donation_date || !Number.isFinite(exactAmount) || exactAmount <= 0) {
+              unmatchedBank.push({ ...row, reason: 'Cash deposit already matched, or bank date/amount invalid — review required' }); return;
+            }
+            matchedReceiptIds.add(receipt.receipt_id);
+            const receiptAmt = receipt.total_amount;
+            const diff = Math.abs(exactAmount - receiptAmt);
+            const match = { row: { ...row, Reference: receipt.payment_ref }, receipt, bankAmt: exactAmount, receiptAmt, diff };
+            if (Math.round(exactAmount * 100) !== Math.round(receiptAmt * 100) || Math.abs(exactAmount * 100 - Math.round(exactAmount * 100)) > 0.00001) mismatch.push(match);
+            else matched.push(match);
+            return;
+          }
+          if (!ref) { unmatchedBank.push({ ...row, reason: 'No reference number' }); return; }
           if (!group.length) { unmatchedBank.push(row); return; }
           if (group.some(r => matchedReceiptIds.has(r.receipt_id))) {
             unmatchedBank.push({ ...row, reason: 'Reference already matched to another bank entry' });
@@ -10234,7 +10289,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
           if (diff > 1) mismatch.push({ row, receipt, bankAmt, receiptAmt, diff });
           else matched.push({ row, receipt, bankAmt, receiptAmt });
         });
-        (receipts || []).forEach(r => {
+        [...receipts, ...cashDeposits].forEach(r => {
           if (!matchedReceiptIds.has(r.receipt_id)) unmatchedReceipt.push(r);
         });
 
@@ -10277,6 +10332,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
       }
 
       function renderReconResults() {
+        const reconText = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
         const { matched, unmatchedBank, unmatchedReceipt, mismatch } = _reconData;
         document.getElementById('recon-results').style.display = 'block';
         document.getElementById('recon-results').scrollIntoView({ behavior: 'smooth' });
@@ -10305,11 +10361,11 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         // Matched table
         document.getElementById('matched-tbody').innerHTML = matched.length
           ? matched.map(({ row, receipt, bankAmt, receiptAmt }) => `<tr>
-        <td class="mono">${row.Reference}</td>
+        <td class="mono">${reconText(row.Reference)}</td>
         <td>₹${bankAmt.toLocaleString('en-IN')}</td>
-        <td class="mono">${receipt.receipt_id}</td>
+        <td class="mono">${reconText(receipt.receipt_id)}</td>
         <td>₹${receiptAmt.toLocaleString('en-IN')}</td>
-        <td>${receipt.donor_name}</td>
+        <td>${reconText(receipt.donor_name)}</td>
         <td>${fmtDate(receipt.donation_date)}</td>
         <td><span class="badge" style="background:#e6f4ea;color:var(--success)">✅ Match</span></td>
       </tr>`).join('')
@@ -10318,34 +10374,34 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         // Unmatched bank
         document.getElementById('unmatched-bank-tbody').innerHTML = unmatchedBank.length
           ? unmatchedBank.map(row => `<tr>
-        <td>${row.Date || '–'}</td>
-        <td class="mono">${row.Reference || '–'}</td>
+        <td>${reconText(row.Date || '–')}</td>
+        <td class="mono">${reconText(row.Reference || '–')}</td>
         <td>₹${parseFloat(row.Amount || 0).toLocaleString('en-IN')}</td>
-        <td style="font-size:0.82rem">${row.Description || '–'}</td>
+        <td style="font-size:0.82rem">${reconText(row.Description || '–')}${row.reason ? '<br><small>' + reconText(row.reason) + '</small>' : ''}</td>
       </tr>`).join('')
           : '<tr><td colspan="4" style="text-align:center;color:var(--success)">All bank transactions matched! 🎉</td></tr>';
 
         // Unmatched receipts
         document.getElementById('unmatched-receipt-tbody').innerHTML = unmatchedReceipt.length
           ? unmatchedReceipt.map(r => `<tr>
-        <td class="mono">${r.receipt_id}</td>
+        <td class="mono">${reconText(r.receipt_id)}</td>
         <td>${fmtDate(r.donation_date)}</td>
-        <td>${r.donor_name}</td>
+        <td>${reconText(r.donor_name)}</td>
         <td>₹${parseFloat(r.total_amount || 0).toLocaleString('en-IN')}</td>
-        <td class="mono">${r.payment_ref || '–'}</td>
-        <td>${r.payment_method}</td>
+        <td class="mono">${reconText(r.payment_ref || '–')}</td>
+        <td>${reconText(r.payment_method)}</td>
       </tr>`).join('')
           : '<tr><td colspan="6" style="text-align:center;color:var(--success)">All receipts matched! 🎉</td></tr>';
 
         // Mismatch
         document.getElementById('mismatch-tbody').innerHTML = mismatch.length
           ? mismatch.map(({ row, receipt, bankAmt, receiptAmt, diff }) => `<tr>
-        <td class="mono">${row.Reference}</td>
+        <td class="mono">${reconText(row.Reference)}</td>
         <td>₹${bankAmt.toLocaleString('en-IN')}</td>
         <td>₹${receiptAmt.toLocaleString('en-IN')}</td>
         <td style="color:var(--danger);font-weight:600">₹${diff.toLocaleString('en-IN')}</td>
-        <td>${receipt.donor_name}</td>
-        <td class="mono">${receipt.receipt_id}</td>
+        <td>${reconText(receipt.donor_name)}</td>
+        <td class="mono">${reconText(receipt.receipt_id)}</td>
       </tr>`).join('')
           : '<tr><td colspan="6" style="text-align:center;color:var(--success)">No amount mismatches! 🎉</td></tr>';
       }
@@ -10366,7 +10422,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         // Sheet 2 — Unmatched Bank
         const ubRows = unmatchedBank.map(row => ({
           'Date': row.Date, 'Reference': row.Reference,
-          'Amount': row.Amount, 'Description': row.Description, 'Status': 'NO RECEIPT FOUND'
+          'Amount': row.Amount, 'Description': row.Description, 'Reason': row.reason || '', 'Status': 'NO RECEIPT FOUND'
         }));
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ubRows.length ? ubRows : [{ 'Note': 'All matched' }]), 'Bank Only');
 
@@ -11304,6 +11360,7 @@ _Vardhman Sanskar Dham, Mumbai_`;
         XLSX.writeFile(wb, `VSD_Audit_Results_${todayStr()}.xlsx`);
       }
     </script>
+    <script src="vsd-cash-stage4.js?v=1"></script>
 </body>
 
 </html>
