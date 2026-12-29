@@ -583,13 +583,10 @@
         return;
       }
 
-      // Fetch receipt — match both ID and token
-      const { data, error } = await _supa
-        .from('receipts')
-        .select('*')
-        .eq('receipt_id', receiptId)
-        .eq('share_token', token)
-        .single();
+      // Public links are authorized server-side by exact receipt number and share token.
+      const { data, error } = await _supa.rpc('vsd_public_receipt', {
+        p_receipt_no: receiptId, p_token: token
+      });
 
       if (error || !data) {
         document.getElementById('error-msg').textContent = 'Receipt not found or link is invalid. Please contact Vardhman Sanskar Dham.';
