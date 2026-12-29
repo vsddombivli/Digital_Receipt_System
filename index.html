@@ -1790,7 +1790,7 @@
       }
     }
   </style>
-  <link rel="stylesheet" href="vsd-cash-stage4.css?v=1">
+  <link rel="stylesheet" href="vsd-cash-stage4.css?v=2">
 </head>
 
 <body>
@@ -1871,7 +1871,8 @@
     <button class="tab-btn" id="tab-btn-admin" onclick="switchTab('admin')" style="display:none">⚙️ Admin</button>
     <button class="tab-btn" id="tab-btn-finance" onclick="switchTab('finance')" style="display:none">💰 Finance</button>
     <button class="tab-btn" id="tab-btn-finance" onclick="switchTab('finance')" style="display:none">💰 Finance</button>
-    <button class="tab-btn" id="tab-btn-cash" onclick="switchTab('cash')">💵 Cash Management</button>
+    <button class="tab-btn" id="tab-btn-cash" onclick="switchTab('cash')" hidden style="display:none">💵 Cash Management</button>
+    <button type="button" class="btn btn-secondary btn-sm" id="vsd-cash-settlement-link" hidden style="display:none" onclick="window.VsdCash4?.openSettlement()">Settle pending cash</button>
   </div>
 
   <div class="main">
@@ -2849,8 +2850,18 @@
         <div
           style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:16px;">
           <!-- <div style="font-weight:600;font-size:1rem;color:var(--saffron);margin-bottom:12px;padding-bottom:8px;border-bottom:1px dashed var(--border);">👥 All Users</div> -->
+          <div style="padding:12px;margin-bottom:12px;border-bottom:1px solid var(--border)">
+            <strong>Cash Management</strong>
+            <label style="display:flex;align-items:center;gap:8px;margin:8px 0">
+              <input type="checkbox" id="vsd-cash-admin-toggle" disabled style="width:auto" onchange="void window.VsdCash4?.setGlobalFromAdmin()"> Enable Cash Management
+            </label>
+            <small id="vsd-cash-admin-hint">Loading cash settings…</small>
+            <div><button type="button" class="btn btn-secondary btn-sm" onclick="window.VsdCash4?.openSettings()">Cash settings</button></div>
+          </div>
           <div class="admin-section-header collapsed" onclick="toggleAdminSection(this)">👥 All Users</div>
           <div class="admin-section-body collapsed">
+            <input type="search" id="vsd-user-search" placeholder="Search name, email, role or location" aria-label="Search users" style="width:100%;margin-bottom:12px" oninput="filterVsdUsers()">
+            <small id="vsd-user-search-count" aria-live="polite"></small>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
@@ -5220,6 +5231,7 @@
         if (id === 'bulk') renderBulk();
         if (id === 'stats') renderStats();
         if (id === 'admin' && ['superadmin', 'admin'].includes(currentRole)) {
+          void window.VsdCash4?.syncVisibility();
           loadUsers();
           loadVolunteerSummary();
           // Auto-fill current FY
@@ -6457,6 +6469,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         hideLoginScreen();
         applyVsdThemeAfterLogin();
         applyRoleAccess();
+        void window.VsdCash4?.syncVisibility();
 
         // Add logout button to header
         if (!document.getElementById('header-logout')) {
@@ -6717,7 +6730,15 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         if (!tbody) return;
         tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:16px;color:var(--muted)">⏳ Loading…</td></tr>';
 
-        const { data, error } = await _supa.from('user_profiles').select('*').order('created_at');
+        const who = currentUser?.id;
+        let data = [], error = null;
+        for (let offset = 0; ; offset += 200) {
+          const result = await _supa.from('user_profiles').select('*').order('created_at').order('id').range(offset, offset + 199);
+          if (who !== currentUser?.id) return;
+          if (result.error) { error = result.error; break; }
+          data.push(...(result.data || []));
+          if ((result.data || []).length < 200) break;
+        }
         if (error || !data) {
           tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--danger)">Could not load users.</td></tr>';
           return;
@@ -6737,6 +6758,20 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         ` : '<span style="font-size:0.78rem;color:var(--muted)">You</span>'}
       </td>
     </tr>`).join('');
+        filterVsdUsers();
+      }
+      function filterVsdUsers() {
+        const q = (document.getElementById('vsd-user-search')?.value || '').trim().toLowerCase();
+        const rows = [...document.querySelectorAll('#users-tbody tr')].filter(r => r.cells.length > 1);
+        let visible = 0;
+        rows.forEach(r => {
+          const text = [...r.cells].slice(0,4).map(c => c.textContent).join(' ').toLowerCase();
+          const match = q.split(/\s+/).every(word => text.includes(word));
+          r.style.display = match ? '' : 'none';
+          if (match) visible++;
+        });
+        const count = document.getElementById('vsd-user-search-count');
+        if (count) count.textContent = `${visible} of ${rows.length} users`;
       }
       function editUser(id, name, phone, location, role) {
         document.getElementById('edit-user-id').value = id;
@@ -11360,7 +11395,7 @@ _Vardhman Sanskar Dham, Mumbai_`;
         XLSX.writeFile(wb, `VSD_Audit_Results_${todayStr()}.xlsx`);
       }
     </script>
-    <script src="vsd-cash-stage4.js?v=1"></script>
+    <script src="vsd-cash-stage4.js?v=2"></script>
 </body>
 
 </html>
