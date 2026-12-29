@@ -29,3 +29,10 @@
 #vsd-cash-root .c4-result a{display:inline-block;margin:7px 0;color:var(--maroon,#751e21);font-weight:600}
 #records-tbody .c4-record-status{font-size:.69rem;line-height:1.3;color:var(--muted,#686868);margin-top:4px;white-space:normal;overflow-wrap:anywhere}
 @media(max-width:600px){#vsd-cash-root{padding:6px}#vsd-cash-root .c4-card{padding:10px}#vsd-cash-root .c4-grid{grid-template-columns:1fr}#vsd-cash-root .c4-buttons .c4-button{flex:1 1 135px}}
+#vsd-cash-root .c4-donor-split{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;align-items:start}
+#vsd-cash-root .c4-donor-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:8px;align-items:end;border-bottom:1px solid var(--border,#ded6c9);padding:4px 0}
+#vsd-cash-root .c4-donor-row .c4-button{margin-bottom:8px}
+#vsd-cash-root .c4-donor-split .c4-choice{margin-bottom:6px}
+#vsd-cash-root [hidden]{display:none!important}
+@media(max-width:800px){#vsd-cash-root .c4-donor-split{grid-template-columns:1fr}}
+@media(max-width:450px){#vsd-cash-root .c4-donor-row{grid-template-columns:1fr 1fr}#vsd-cash-root .c4-donor-row .c4-field:first-child{grid-column:1/-1}}
