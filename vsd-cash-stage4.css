@@ -1,0 +1,31 @@
+/* Scoped to Stage 4 workspace; does not change the existing Records table layout. */
+#vsd-cash-root{width:100%;min-width:0;max-width:100%;padding:12px;box-sizing:border-box;color:var(--ink,#202020)}
+#vsd-cash-root *{box-sizing:border-box;min-width:0;overflow-wrap:anywhere}
+#vsd-cash-root h2{margin:0 0 10px;color:var(--maroon,#751e21);font-size:1.45rem}
+#vsd-cash-root h3{margin:0 0 12px;font-size:1.04rem;color:var(--maroon,#751e21)}
+#vsd-cash-root p{margin:8px 0;font-size:.88rem;line-height:1.45}
+#vsd-cash-root .c4-card{border:1px solid var(--border,#ded6c9);background:var(--card-bg,#fff);border-radius:12px;padding:15px;margin:12px 0;min-width:0}
+#vsd-cash-root .c4-card .c4-card{padding:12px;background:var(--card-bg,#fff)}
+#vsd-cash-root .c4-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px;margin:9px 0;min-width:0}
+#vsd-cash-root .c4-kv{border:1px solid var(--border,#ded6c9);border-radius:8px;padding:9px;background:var(--cream,#faf8f3);display:flex;flex-direction:column;gap:3px}
+#vsd-cash-root .c4-kv small,#vsd-cash-root .c4-muted,#vsd-cash-root .c4-choice small{color:var(--muted,#686868);font-size:.8rem}
+#vsd-cash-root .c4-kv strong{font-size:.88rem;line-height:1.4}
+#vsd-cash-root .c4-field{display:flex;flex-direction:column;gap:5px;margin:8px 0;font-size:.86rem;font-weight:600}
+#vsd-cash-root .c4-field input,#vsd-cash-root .c4-field select,#vsd-cash-root .c4-field textarea{width:100%;max-width:100%;padding:9px;border:1px solid var(--border,#ded6c9);border-radius:7px;font:inherit;font-weight:400;background:var(--card-bg,#fff);color:var(--ink,#202020)}
+#vsd-cash-root .c4-field textarea{min-height:54px;resize:vertical}
+#vsd-cash-root .c4-check{display:flex;align-items:flex-start;gap:8px;margin:8px 0;font-size:.86rem;line-height:1.4}
+#vsd-cash-root .c4-check input{width:auto;flex:none;accent-color:#a34c25;margin-top:3px}
+#vsd-cash-root .c4-choice{padding:10px;border:1px solid var(--border,#ded6c9);border-radius:8px}
+#vsd-cash-root .c4-choice small{display:block}
+#vsd-cash-root .c4-buttons{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:7px 0}
+#vsd-cash-root .c4-button{width:auto;max-width:100%;white-space:normal;min-height:36px;line-height:1.35;font-size:.82rem;padding:8px 12px;margin:4px 3px 4px 0}
+#vsd-cash-root .c4-button:disabled{opacity:.48;cursor:not-allowed}
+#vsd-cash-root .c4-info,#vsd-cash-root .c4-error{padding:9px 12px;border-radius:8px;border:1px solid #dfca97;background:#fff8e7;color:#624a18;white-space:pre-wrap;margin:8px 0}
+#vsd-cash-root .c4-error{background:#fff0ee;color:#9f2b23;border-color:#e7aaa3}
+#vsd-cash-root [data-c4-status]:empty{display:none}
+#vsd-cash-root details{margin:8px 0;border:1px solid var(--border,#ded6c9);padding:9px;border-radius:7px}
+#vsd-cash-root pre{font-size:.75rem;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow-y:auto}
+#vsd-cash-root .c4-result{border-bottom:1px solid var(--border,#ded6c9);padding:8px 0}
+#vsd-cash-root .c4-result a{display:inline-block;margin:7px 0;color:var(--maroon,#751e21);font-weight:600}
+#records-tbody .c4-record-status{font-size:.69rem;line-height:1.3;color:var(--muted,#686868);margin-top:4px;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:600px){#vsd-cash-root{padding:6px}#vsd-cash-root .c4-card{padding:10px}#vsd-cash-root .c4-grid{grid-template-columns:1fr}#vsd-cash-root .c4-buttons .c4-button{flex:1 1 135px}}
