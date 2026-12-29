@@ -5659,7 +5659,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         // Build query
         let query = _supa.from('receipts').select('*', { count: 'exact' });
 
-        / Receipt visibility is enforced by Stage 1 database RLS using UUIDs and location scope.
+        // Receipt visibility is enforced by Stage 1 database RLS using UUIDs and location scope.
         // Do not re-filter using mutable names. Admin and finance retain all-receipt visibility.
         if (fp) query = query.eq('payment_method', fp);
         if (selectedFY) query = query.eq('financial_year', selectedFY);
