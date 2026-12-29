@@ -2846,18 +2846,21 @@
         </div>
         <div id="fy-reset-status" style="margin-top:10px;font-size:0.85rem;display:none;"></div>
       </div> -->
-        <!-- Users List -->
-        <div
-          style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:16px;">
-          <!-- <div style="font-weight:600;font-size:1rem;color:var(--saffron);margin-bottom:12px;padding-bottom:8px;border-bottom:1px dashed var(--border);">👥 All Users</div> -->
-          <div style="padding:12px;margin-bottom:12px;border-bottom:1px solid var(--border)">
-            <strong>Cash Management</strong>
+        <!-- Cash Management settings -->
+        <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:16px;">
+          <div class="admin-section-header collapsed" onclick="toggleAdminSection(this)">Cash Management</div>
+          <div class="admin-section-body collapsed">
             <label style="display:flex;align-items:center;gap:8px;margin:8px 0">
               <input type="checkbox" id="vsd-cash-admin-toggle" disabled style="width:auto" onchange="void window.VsdCash4?.setGlobalFromAdmin()"> Enable Cash Management
             </label>
             <small id="vsd-cash-admin-hint">Loading cash settings…</small>
             <div><button type="button" class="btn btn-secondary btn-sm" onclick="window.VsdCash4?.openSettings()">Cash settings</button></div>
           </div>
+        </div>
+        <!-- Users List -->
+        <div
+          style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:16px;">
+          <!-- <div style="font-weight:600;font-size:1rem;color:var(--saffron);margin-bottom:12px;padding-bottom:8px;border-bottom:1px dashed var(--border);">👥 All Users</div> -->
           <div class="admin-section-header collapsed" onclick="toggleAdminSection(this)">👥 All Users</div>
           <div class="admin-section-body collapsed">
             <input type="search" id="vsd-user-search" placeholder="Search name, email, role or location" aria-label="Search users" style="width:100%;margin-bottom:12px" oninput="filterVsdUsers()">
@@ -11395,7 +11398,7 @@ _Vardhman Sanskar Dham, Mumbai_`;
         XLSX.writeFile(wb, `VSD_Audit_Results_${todayStr()}.xlsx`);
       }
     </script>
-    <script src="vsd-cash-stage4.js?v=2"></script>
+    <script src="vsd-cash-stage4.js?v=3"></script>
 </body>
 
 </html>
