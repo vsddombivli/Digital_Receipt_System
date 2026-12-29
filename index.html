@@ -1910,6 +1910,10 @@
           <div id="donor-quick-results"
             style="display:none;border:1.5px solid var(--border);border-radius:7px;background:#fff;margin-top:4px;max-height:200px;overflow-y:auto;box-shadow:0 4px 12px rgba(0,0,0,0.08);">
           </div>
+          <div id="donor-returning-badge" role="status" style="display:none;margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:7px;font-size:.85rem;">
+            <span id="vsd-stage2-selected-label"></span>
+            <button type="button" class="btn btn-secondary" onclick="vsdStage2ClearDonorSelection()" style="padding:3px 8px;margin-left:5px;font-size:.78rem;">Clear selection</button>
+          </div>
         </div>
         <div class="card-title">👤 Donor Details</div>
         <div class="form-grid">
@@ -2067,6 +2071,7 @@
       <div class="receipt-wrap" id="receipt-wrap" style="margin-top:28px">
         <div class="card-title" style="font-size:1.05rem;color:var(--success);margin-bottom:14px">✅ Receipt Generated!
         </div>
+        <div id="vsd-stage2-match-notice" role="status" style="display:none;margin-bottom:10px;padding:9px 12px;border-radius:7px;background:#fff3cd;color:#664d03;"></div>
         <div id="print-area">
           <div id="receipt-preview">
             <div class="receipt-watermark">VSD</div>
@@ -4136,6 +4141,8 @@
           source_type: row.source_type || 'online',
           source_suspense_id: row.source_suspense_id || '',
           source_batch_id: row.source_batch_id || '',
+          donor_match_status: row.donor_match_status || null,
+          donor_identity_edited_at: row.donor_identity_edited_at || null,
           date: row.donation_date,
           donor: row.donor_name || '',
           address: row.donor_address || '',
@@ -4898,7 +4905,10 @@
           return;
         }
 
+        const selectedDonorId = vsdStage2CurrentDonorId();
         const basePayload = {
+          ...(selectedDonorId ? { donor_id: selectedDonorId } : {}),
+          donor_name: name,
           donor_name: name,
           donor_address: document.getElementById('donor-addr').value.trim(),
           donor_mobile: mobile,
@@ -5391,6 +5401,12 @@
       }
 
       function renderReceiptPreview(r) {
+        const donorNotice = document.getElementById('vsd-stage2-match-notice');
+        if (donorNotice) {
+          const review = r.donor_match_status === 'review_required' || Boolean(r.donor_identity_edited_at);
+          donorNotice.style.display = review ? 'block' : 'none';
+          donorNotice.textContent = review ? 'Receipt is saved. Finance must review the donor-master attribution; do not generate another receipt.' : '';
+        }
         document.getElementById('r-no').textContent = r.id;
         document.getElementById('r-date').textContent = fmtDate(r.date);
         document.getElementById('r-name').textContent = r.donor;
@@ -6029,6 +6045,9 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
       //  HELPERS
       // ══════════════════════════════
       function clearForm() {
+        vsdStage2ClearDonorSelection();
+        const donorNotice = document.getElementById('vsd-stage2-match-notice');
+        if (donorNotice) { donorNotice.style.display = 'none'; donorNotice.textContent = ''; }
         ['donor-name', 'donor-addr', 'donor-mobile', 'donor-email', 'payment-ref', 'bank-name', 'branch-name', 'payment-screenshot', 'payment-camera'].forEach(id => document.getElementById(id).value = '');
         vsdSyncWaRecipient(true);
         vsdPaymentInputId = 'payment-screenshot';
@@ -10424,72 +10443,129 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
       //  DONOR QUICK SEARCH (New Receipt)
       // ══════════════════════════════
       let _quickSearchTimer = null;
+      let vsdStage2SearchSerial = 0;
+      let vsdStage2SelectedDonor = null;
+
+      function vsdStage2Identity() {
+        return JSON.stringify([
+          document.getElementById('donor-name').value.trim().replace(/\s+/g, ' ').toUpperCase(),
+          document.getElementById('donor-mobile').value.trim(),
+          document.getElementById('donor-pan').value.trim().toUpperCase(),
+        ]);
+      }
+
+      function vsdStage2ClearDonorSelection() {
+        vsdStage2SelectedDonor = null;
+        const badge = document.getElementById('donor-returning-badge');
+        if (badge) badge.style.display = 'none';
+        const label = document.getElementById('vsd-stage2-selected-label');
+        if (label) label.textContent = '';
+      }
+
+      function vsdStage2CurrentDonorId() {
+        if (!vsdStage2SelectedDonor) return null;
+        if (vsdStage2SelectedDonor.identity !== vsdStage2Identity()) {
+          vsdStage2ClearDonorSelection();
+          return null;
+        }
+        return vsdStage2SelectedDonor.id;
+      }
+
+      ['donor-name', 'donor-mobile', 'donor-pan'].forEach(id => {
+        document.getElementById(id).addEventListener('input', vsdStage2CurrentDonorId);
+      });
+
+      function vsdStage2SearchMessage(container, message) {
+        const item = document.createElement('div');
+        item.style.cssText = 'padding:12px;color:var(--muted);font-size:0.88rem;';
+        item.textContent = message;
+        container.replaceChildren(item);
+        container.style.display = 'block';
+      }
 
       async function searchDonorQuick(val) {
         const resultsDiv = document.getElementById('donor-quick-results');
         const q = val.trim();
-
-        if (q.length < 3) { resultsDiv.style.display = 'none'; return; }
-
+        const serial = ++vsdStage2SearchSerial;
         clearTimeout(_quickSearchTimer);
+        resultsDiv.replaceChildren();
+        resultsDiv.style.display = 'none';
+        if (q.length < 3) return;
+        if (q.length > 120) {
+          vsdStage2SearchMessage(resultsDiv, 'Enter a shorter search term.');
+          return;
+        }
+        const actor = currentUser?.id;
+        if (!_supa || !actor) return;
         _quickSearchTimer = setTimeout(async () => {
-          // Search by mobile or PAN
-          const { data, error } = await _supa
-            .from('donors')
-            .select('*')
-            .or(`mobile.ilike.%${q}%,pan.ilike.%${q}%,name.ilike.%${q}%`)
-            .limit(8);
-
-          if (error || !data || !data.length) {
+          try {
+            const { data, error } = await _supa.rpc('vsd_stage2_search_donors', { p_query: q });
+            if (serial !== vsdStage2SearchSerial || currentUser?.id !== actor) return;
+            if (error) throw error;
+            if (!data?.length) {
+              vsdStage2SearchMessage(resultsDiv, 'No donor found. Fill details manually.');
+              return;
+            }
+            // Keep the existing list, not cards. Use DOM text nodes for all donor data.
+            const fragment = document.createDocumentFragment();
+            data.forEach(d => {
+              const row = document.createElement('button');
+              row.type = 'button';
+              row.style.cssText = 'display:block;width:100%;text-align:left;font:inherit;color:var(--text);background:transparent;border:0;padding:10px 14px;cursor:pointer;border-bottom:1px solid #f0e8d8;white-space:normal;overflow-wrap:anywhere;';
+              row.addEventListener('mouseenter', () => { row.style.background = '#fff8f0'; });
+              row.addEventListener('mouseleave', () => { row.style.background = 'transparent'; });
+              const name = document.createElement('div');
+              name.style.cssText = 'font-weight:600;font-size:0.93rem;';
+              name.textContent = d.name || '';
+              const details = document.createElement('div');
+              details.style.cssText = 'font-size:0.78rem;color:var(--muted);';
+              details.textContent = [d.mobile && `📱 ${d.mobile}`, d.pan && `PAN: ${d.pan}`, d.address, d.email && `✉️ ${d.email}`].filter(Boolean).join(' | ');
+              row.append(name, details);
+              row.addEventListener('click', () => fillDonorFromSearch(d));
+              fragment.append(row);
+            });
+            resultsDiv.replaceChildren(fragment);
             resultsDiv.style.display = 'block';
-            resultsDiv.innerHTML = '<div style="padding:12px;color:var(--muted);font-size:0.88rem;">No donor found. Fill details manually.</div>';
-            return;
+          } catch (error) {
+            if (serial !== vsdStage2SearchSerial || currentUser?.id !== actor) return;
+            console.error('Donor search failed:', error);
+            vsdStage2SearchMessage(resultsDiv, 'Donor search unavailable. Retry or enter details manually.');
           }
-
-          resultsDiv.style.display = 'block';
-          resultsDiv.innerHTML = data.map(d => `
-      <div onclick="fillDonorFromSearch(${JSON.stringify(d).replace(/"/g, '&quot;')})"
-        style="padding:10px 14px;cursor:pointer;border-bottom:1px solid #f0e8d8;transition:background 0.1s;"
-        onmouseover="this.style.background='#fff8f0'" onmouseout="this.style.background=''">
-        <div style="font-weight:600;font-size:0.93rem;">${d.name}</div>
-        <div style="font-size:0.78rem;color:var(--muted);">
-          ${d.mobile ? `📱 ${d.mobile}` : ''} 
-          ${d.pan ? `&nbsp;|&nbsp; PAN: ${d.pan}` : ''}
-          ${d.address ? `&nbsp;|&nbsp; ${d.address}` : ''}
-          ${d.email ? `&nbsp;|&nbsp; ✉️ ${d.email}` : ''}
-        </div>
-      </div>`).join('');
         }, 400);
       }
 
       function fillDonorFromSearch(d) {
+        const id = String(d.id ?? '');
+        if (!/^[1-9]\d*$/.test(id)) { showToast('Invalid donor record. Search again.', 'error'); return; }
         document.getElementById('donor-name').value = d.name || '';
-        document.getElementById('donor-mobile').value = d.mobile || '';
+        const rawMobile = String(d.mobile || '').trim();
+        const digits = rawMobile.replace(/[^0-9]/g, '');
+        document.getElementById('donor-mobile').value = /^91[6-9]\d{9}$/.test(digits) ? digits.slice(2) : /^[6-9]\d{9}$/.test(digits) ? digits : rawMobile;
         vsdSyncWaRecipient(true);
-        document.getElementById('donor-pan').value = d.pan || '';
+        document.getElementById('donor-pan').value = String(d.pan || '').trim().toUpperCase();
         document.getElementById('donor-addr').value = d.address || '';
         document.getElementById('donor-email').value = d.email || '';
-
-        // Show returning donor badge
+        vsdStage2SelectedDonor = { id, identity: vsdStage2Identity() };
         const badge = document.getElementById('donor-returning-badge');
-        if (badge) {
-          badge.style.display = 'block';
-          badge.innerHTML = `⭐ Returning Donor — details loaded. Please enter donation amount.`;
-        }
-
-        // Close results
-        document.getElementById('donor-quick-results').style.display = 'none';
-        document.getElementById('donor-quick-search').value = '';
+        const label = document.getElementById('vsd-stage2-selected-label');
+        if (label) label.textContent = `⭐ Selected donor: ${d.name || ''}. Changing name, mobile or PAN clears this selection.`;
+        if (badge) badge.style.display = 'block';
+        clearDonorQuickSearch();
         showToast('✅ Donor details filled!', 'success');
       }
 
       function clearDonorQuickSearch() {
+        ++vsdStage2SearchSerial;
+        clearTimeout(_quickSearchTimer);
         document.getElementById('donor-quick-search').value = '';
-        document.getElementById('donor-quick-results').style.display = 'none';
+        const results = document.getElementById('donor-quick-results');
+        results.replaceChildren();
+        results.style.display = 'none';
       }
 
       // Donor master updates are performed inside the atomic receipt/suspense RPCs.
-      // Shared-mobile matching is addressed in Stage 2.
+      // Stage 2 checks the selected donor ID and uses shared-mobile-safe matching.
+
 
       // ══════════════════════════════
       //  BULK DONOR OUTREACH
