@@ -3880,34 +3880,42 @@
         </div>
       </div>
     </div>
+    <style>
+      #vsd-profile-modal .modal { max-width:480px; }
+      #vsd-profile-modal .modal-head { padding:10px 14px; }
+      #vsd-profile-modal .modal-body { padding:14px; }
+      #vsd-profile-modal .profile-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
+      #vsd-profile-modal .profile-wide { grid-column:1/-1; }
+      #vsd-profile-modal .profile-grid input { width:100%; min-width:0; box-sizing:border-box; padding:9px; font-size:14px; }
+      #vsd-profile-modal .profile-grid label { font-size:11px; }
+      #vsd-profile-modal .vsd-profile-avatar { width:54px; height:54px; flex:none; }
+      #vsd-profile-modal .profile-actions { display:grid; grid-template-columns:1.35fr 1fr .8fr; gap:6px; margin-top:12px; }
+      #vsd-profile-modal .profile-actions .btn { min-width:0; width:100%; padding:9px 3px; font-size:clamp(10px,2.8vw,13px); white-space:nowrap; min-height:40px; }
+      #vsd-profile-modal #vsd-profile-save:disabled { opacity:.45; cursor:not-allowed; transform:none; }
+      #vsd-profile-member-id { background:#f0f2f5; cursor:not-allowed; }
+    </style>
     <div class="modal-overlay" id="vsd-profile-modal" role="dialog" aria-modal="true" aria-label="My Profile"
       onclick="if(event.target===this)vsdCloseProfile()">
-      <div class="modal" style="max-width:460px">
+      <div class="modal">
         <div class="modal-head">
-          <h3>👤 My Profile</h3><button type="button" class="close-btn" onclick="vsdCloseProfile()"
-            aria-label="Close profile">×</button>
+          <h3>👤 My Profile</h3><button type="button" class="close-btn" onclick="vsdCloseProfile()" aria-label="Close profile">×</button>
         </div>
         <div class="modal-body">
-          <div style="text-align:center;margin-bottom:16px"><img id="vsd-profile-avatar" class="vsd-profile-avatar"
-              alt="Profile picture">
-            <div style="font-size:.8rem;color:var(--muted)">Your public profile picture</div>
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+            <img id="vsd-profile-avatar" class="vsd-profile-avatar" alt="Profile picture">
+            <div class="form-group" style="flex:1;min-width:0"><label for="vsd-profile-member-id">Member ID</label>
+              <input id="vsd-profile-member-id" readonly disabled style="width:100%;box-sizing:border-box;padding:9px;font-size:14px"></div>
           </div>
-          <div class="form-group" style="margin-bottom:12px"><label for="vsd-profile-member-id">Member ID</label><input id="vsd-profile-member-id" readonly disabled
-  style="background:#f0f2f5;cursor:not-allowed;"></div>
-          <div class="form-group" style="margin-bottom:12px"><label for="vsd-profile-name">Full Name</label><input
-              id="vsd-profile-name" type="text" maxlength="100" autocomplete="name"></div>
-          <div class="form-group" style="margin-bottom:12px"><label for="vsd-profile-phone">Mobile Number</label><input
-              id="vsd-profile-phone" type="tel" maxlength="10" inputmode="numeric" autocomplete="tel"></div>
-          <div class="form-group" style="margin-bottom:12px"><label for="vsd-profile-photo">Profile Photo (JPG/PNG/WEBP,
-              max 3 MB)</label><input id="vsd-profile-photo" type="file" accept="image/jpeg,image/png,image/webp"
-              onchange="vsdPreviewProfilePhoto(this)"></div>
+          <div class="profile-grid">
+            <div class="form-group profile-wide"><label for="vsd-profile-name">Full Name</label><input id="vsd-profile-name" type="text" maxlength="100" autocomplete="name" oninput="vsdRefreshProfileSave()"></div>
+            <div class="form-group profile-wide"><label for="vsd-profile-phone">Mobile Number</label><input id="vsd-profile-phone" type="tel" maxlength="10" inputmode="numeric" autocomplete="tel" oninput="vsdRefreshProfileSave()"></div>
+            <div class="form-group profile-wide"><label for="vsd-profile-photo">Public profile photo (JPG/PNG/WEBP, max 3 MB)</label><input id="vsd-profile-photo" type="file" accept="image/jpeg,image/png,image/webp" onchange="vsdPreviewProfilePhoto(this)"></div>
+          </div>
           <div id="vsd-profile-status" class="helper-text" aria-live="polite"></div>
-          <div class="btn-row" style="justify-content:space-between">
-            <button type="button" class="btn btn-outline" onclick="vsdCloseProfile();vsdPasswordDialog('change')">Change
-              Password</button>
-            <button id="vsd-profile-save" type="button" class="btn btn-primary" onclick="vsdSaveProfile()">Save
-              Profile</button>
-            <button type="button" class="btn btn-danger" onclick="vsdCloseProfile();doLogout()">🚪 Log Out</button>
+          <div class="profile-actions">
+            <button type="button" class="btn btn-outline" onclick="vsdCloseProfile();vsdPasswordDialog('change')">Change Password</button>
+            <button id="vsd-profile-save" type="button" class="btn btn-primary" disabled onclick="vsdSaveProfile()">Save Profile</button>
+            <button type="button" class="btn btn-danger" onclick="vsdCloseProfile();doLogout()">Log Out</button>
           </div>
         </div>
       </div>
@@ -6382,8 +6390,18 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         btn.onclick = modern ? vsdOpenProfile : doLogout;
         btn.title = modern ? 'Open My Profile and Logout' : 'Log out';
       }
+      let _vsdProfileSaving = false;
+      function vsdRefreshProfileSave() {
+        const p = _vsdUserProfile || {};
+        const changed = document.getElementById('vsd-profile-name').value.trim() !== String(p.full_name || '').trim()
+          || document.getElementById('vsd-profile-phone').value.trim() !== String(p.phone || '').trim()
+          || !!document.getElementById('vsd-profile-photo').files?.[0];
+        const canSave = !!currentUser && changed && !_vsdProfileSaving;
+        document.getElementById('vsd-profile-save').disabled = !canSave;
+        return canSave;
+      }
       function vsdOpenProfile() {
-        if (!currentUser) return;
+        if (!currentUser || _vsdProfileSaving) return;
         const p = _vsdUserProfile || {};
         document.getElementById('vsd-profile-member-id').value = p.member_id || '';
         document.getElementById('vsd-profile-name').value = p.full_name || '';
@@ -6391,6 +6409,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         document.getElementById('vsd-profile-photo').value = '';
         document.getElementById('vsd-profile-status').textContent = '';
         document.getElementById('vsd-profile-avatar').src = p.photo_url || vsdDefaultProfileAvatar();
+        vsdRefreshProfileSave();
         document.getElementById('vsd-profile-modal').classList.add('show');
       }
       function vsdDefaultProfileAvatar() {
@@ -6399,19 +6418,22 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
       function vsdCloseProfile() { document.getElementById('vsd-profile-modal').classList.remove('show'); }
       function vsdPreviewProfilePhoto(input) {
         const file = input.files?.[0];
-        if (!file) return;
+        const avatar = document.getElementById('vsd-profile-avatar');
+        if (!file) { avatar.src = _vsdUserProfile?.photo_url || vsdDefaultProfileAvatar(); vsdRefreshProfileSave(); return; }
         if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 3 * 1024 * 1024) {
           input.value = '';
+          avatar.src = _vsdUserProfile?.photo_url || vsdDefaultProfileAvatar();
+          vsdRefreshProfileSave();
           showToast('Use JPG, PNG or WEBP under 3 MB', 'error');
           return;
         }
-        const avatar = document.getElementById('vsd-profile-avatar');
         const url = URL.createObjectURL(file);
         avatar.onload = () => URL.revokeObjectURL(url);
         avatar.src = url;
+        vsdRefreshProfileSave();
       }
       async function vsdSaveProfile() {
-        if (!currentUser) return;
+        if (!vsdRefreshProfileSave()) return;
         const name = document.getElementById('vsd-profile-name').value.trim();
         const phone = document.getElementById('vsd-profile-phone').value.trim();
         const photo = document.getElementById('vsd-profile-photo').files?.[0];
@@ -6419,7 +6441,10 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         if (!name || name.length > 100) { status.textContent = 'Enter a valid name'; return; }
         if (phone && !/^[6-9]\d{9}$/.test(phone)) { status.textContent = 'Mobile must be 10 digits starting with 6-9'; return; }
         const btn = document.getElementById('vsd-profile-save');
+        _vsdProfileSaving = true;
         btn.disabled = true;
+        const fields = ['vsd-profile-name','vsd-profile-phone','vsd-profile-photo'].map(id => document.getElementById(id));
+        fields.forEach(el => el.disabled = true);
         status.textContent = 'Saving profile…';
         try {
           let photoUrl = _vsdUserProfile?.photo_url || null;
@@ -6435,13 +6460,17 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
           window._volunteerFullName = name;
           vsdUpdateHeaderProfileAction();
           showToast('Profile updated', 'success');
+          document.getElementById('vsd-profile-photo').value = '';
           vsdCloseProfile();
         } catch (e) {
           status.textContent = 'Profile save failed: ' + (e.message || 'Unknown error');
           showToast(status.textContent, 'error');
-        } finally { btn.disabled = false; }
+        } finally {
+          _vsdProfileSaving = false;
+          fields.forEach(el => el.disabled = false);
+          vsdRefreshProfileSave();
+        }
       }
-
       function showLoginScreen() {
         window.VsdCash4?.reset();
         document.getElementById('login-screen').style.display = 'flex';
