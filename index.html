@@ -5423,28 +5423,57 @@
         }
         return ids.size === 1 ? [...ids].map(id => ({id,label:'Cheque number (local OCR)',score:120})) : [];
       }
+      function vsdDetectLocalPaymentType(rawText) {
+        const text = String(rawText || '');
+        const cheque = /\b(?:payable at par|or bearer|account payee|a\/c payee|cancelled cheque|cheque\s*(?:no\.?|number))\b/i.test(text) &&
+          /\b(?:rupees|signature|bearer|micr|valid for three months|payable at par)\b/i.test(text);
+        const upi = /\b(?:UPI|unified payments interface|Google Pay|PhonePe|BHIM)\b/i.test(text);
+        const bank = /\b(?:NEFT|RTGS|IMPS|bank transfer)\b/i.test(text);
+        const explicitBank = /\b(?:transfer|payment)\s*(?:mode|method|type)\s*[:#-]?\s*(?:NEFT|RTGS|IMPS)\b/i.test(text);
+        const explicitUpi = /\b(?:transfer|payment)\s*(?:mode|method|type)\s*[:#-]?\s*UPI\b/i.test(text);
+        if (!cheque && explicitBank !== explicitUpi) return explicitBank ? 'bank_transfer' : 'upi';
+        // Mixed screenshots (e.g. a chat showing several payments) are ambiguous.
+        if ([cheque, upi, bank].filter(Boolean).length > 1) return 'unknown';
+        return cheque ? 'cheque' : upi ? 'upi' : bank ? 'bank_transfer' : 'unknown';
+      }
+      function vsdOcrPaymentMismatch(detected, payment) {
+        if (!detected || detected === 'unknown') return '';
+        if (detected === 'electronic') return payment === 'Cheque' ? 'electronic payment' : '';
+        const expected = {'cheque':'Cheque','upi':'UPI/QR','bank_transfer':'Bank Transfer'}[detected];
+        return expected && expected !== payment ? expected : '';
+      }
       async function vsdPrepareClaudeImage(file, cheque) {
         if (file.size > 15 * 1024 * 1024) throw new Error('Image too large (15 MB limit)');
         const bitmap = await createImageBitmap(file);
         try {
-          // EXIF orientation is applied by createImageBitmap. For sideways cheques,
-          // provide the original plus a 90-degree counterclockwise view in one call.
-          const encode = (rotated, maxDim, quality) => {
-            const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-            const w = Math.max(1, Math.round(bitmap.width * scale));
-            const h = Math.max(1, Math.round(bitmap.height * scale));
+          // Full images retain document context. Focus views magnify the central/lower
+          // strip, which includes the MICR on typical cheques and the sideways test photo.
+          // They are not a detected cheque boundary; full views remain available.
+          const encode = (rotated, focus, maxDim, quality) => {
+            const w = rotated ? bitmap.height : bitmap.width;
+            const h = rotated ? bitmap.width : bitmap.height;
+            const top = focus ? Math.floor(h * (rotated ? 0.30 : 0.48)) : 0;
+            const cropH = focus && rotated ? Math.ceil(h * 0.55) : h - top;
+            const cropW = focus ? Math.ceil(w * 0.85) : w;
+            const scale = Math.min(1, maxDim / Math.max(cropW,cropH));
             const c = document.createElement('canvas');
-            c.width = rotated ? h : w; c.height = rotated ? w : h;
+            c.width = Math.max(1, Math.round(cropW*scale));
+            c.height = Math.max(1, Math.round(cropH*scale));
             const ctx = c.getContext('2d');
             ctx.fillStyle = '#fff'; ctx.fillRect(0,0,c.width,c.height);
-            if (rotated) { ctx.translate(0,w); ctx.rotate(-Math.PI/2); }
-            ctx.drawImage(bitmap,0,0,w,h);
+            ctx.scale(c.width/cropW,c.height/cropH); ctx.translate(0,-top);
+            if (rotated) { ctx.translate(0,bitmap.width); ctx.rotate(-Math.PI/2); }
+            ctx.drawImage(bitmap,0,0);
             return c.toDataURL('image/jpeg',quality).split(',')[1];
           };
-          for (const [dim, quality] of [[1800,0.9],[1500,0.82],[1200,0.78]]) {
-            const image = encode(false, dim, quality);
-            const rotated_image = cheque ? encode(true, dim, quality) : undefined;
-            if (image.length + (rotated_image?.length || 0) <= 2600000) return {image, rotated_image};
+          for (const [dim, quality] of [[1800,0.88],[1500,0.80],[1200,0.76]]) {
+            const image = encode(false,false,dim,quality);
+            // Send only one orientation on electronic fallback. A suspected cheque
+            // detected by local OCR uses the cheque views even if the mode is wrong.
+            const rotated_image = cheque ? encode(true,false,dim,quality) : undefined;
+            const micr_images = cheque ? [encode(false,true,dim,quality),encode(true,true,dim,quality)] : undefined;
+            const total = image.length + (rotated_image?.length || 0) + (micr_images || []).reduce((n,x)=>n+x.length,0);
+            if (total <= 2600000) return {image,rotated_image,micr_images};
           }
           throw new Error('Image too large for cloud OCR');
         } finally { bitmap.close(); }
@@ -5456,7 +5485,7 @@
         const file = input.files?.[0];
         const payment = selectedPayment;
         if (!file || payment === 'Cash') return;
-        refInput.value = ''; // Never carry the previous image's reference forward.
+        refInput.value = '';
         _vsdOcrFile = file;
         const run = _vsdOcrRun;
         const revision = _vsdOcrManualRevision;
@@ -5466,65 +5495,77 @@
         const cheque = payment === 'Cheque';
         const kind = cheque ? 'cheque' : 'electronic';
         const status = (message, color) => { if (current()) { statusDiv.textContent = message; statusDiv.style.color = color; } };
-        let candidates = [], cloudOutcome = '';
+        let candidates = [], cloudOutcome = '', detected = 'unknown';
         vsdSetOcrSource('scanning');
-        // Cheques: direct Claude if opted in. Electronic payments: free local OCR first.
         if (!cheque || !vsdOcrCloudAllowed()) {
           status('Reading payment image locally...', 'var(--saffron)');
           try {
             const {data:{text}} = await Tesseract.recognize(file,'eng');
             if (!current()) return;
+            detected = vsdDetectLocalPaymentType(text);
             candidates = (cheque ? vsdExtractChequeIds(text) : vsdExtractPaymentIds(text)).map(x => ({...x,source:'local'}));
           } catch { if (!current()) return; }
         }
-        // Labeled references are stronger than standalone digits/prefix matches.
-        const weak = !candidates.length || (!cheque && candidates[0].score < 105);
-        if (current() && !manual() && vsdOcrCloudAllowed() && (cheque || weak)) {
+        const localMismatch = vsdOcrPaymentMismatch(detected,payment);
+        // Use cloud fallback when either the reference or document classification
+        // is uncertain. A clear labeled local match with known type stays free.
+        const weak = !candidates.length || (!cheque && (candidates[0].score < 105 || detected === 'unknown'));
+        if (current() && !manual() && vsdOcrCloudAllowed() && (cheque || weak || localMismatch)) {
           status('Reading image with Claude AI...', 'var(--saffron)');
           try {
-            const images = await vsdPrepareClaudeImage(file, cheque);
+            const images = await vsdPrepareClaudeImage(file, cheque || detected === 'cheque');
             if (!current()) return;
             if (manual() || !vsdOcrCloudAllowed()) throw new Error('scan_cancelled');
-            console.info('[VSD OCR] request', {kind, payment, views:images.rotated_image ? 2 : 1});
+            console.info('[VSD OCR] request', {kind,payment,views:1+(images.rotated_image?1:0)+(images.micr_images?.length||0)});
             const {data,error} = await _supa.functions.invoke('vsd-payment-ocr',{body:{kind,media_type:'image/jpeg',...images}});
             if (!current()) return;
             if (error) {
               let details;
               try { details = await error.context?.json(); } catch {}
               if (!current()) return;
-              console.warn('[VSD OCR] cloud error', {kind, code:details?.diagnostic?.outcome || 'request_error', request_id:details?.diagnostic?.request_id});
+              console.warn('[VSD OCR] cloud error',{kind,code:details?.diagnostic?.outcome || 'request_error',request_id:details?.diagnostic?.request_id});
               throw new Error(details?.diagnostic?.outcome || 'cloud_request_error');
             }
             if (!Array.isArray(data?.ids)) throw new Error('invalid_cloud_response');
-            console.info('[VSD OCR] result', {kind, outcome:data.diagnostic?.outcome, request_id:data.diagnostic?.request_id, count:data.ids.length});
-            if (data.diagnostic?.kind && data.diagnostic.kind !== kind) throw new Error('payment_kind_mismatch');
+            const aiType = data.diagnostic?.detected_type;
+            if (data.diagnostic?.kind !== kind || !['cheque','upi','bank_transfer','electronic','unknown'].includes(aiType)) throw new Error('deploy_updated_ocr_function');
+            console.info('[VSD OCR] result',{kind,detected_type:aiType,outcome:data.diagnostic?.outcome,request_id:data.diagnostic?.request_id,count:data.ids.length});
+            if (aiType !== 'unknown' && !(aiType === 'electronic' && ['upi','bank_transfer'].includes(detected))) detected = aiType;
             let ai = [...new Set(data.ids)].filter(id => typeof id === 'string' &&
               (cheque ? /^\d{6}$/.test(id) : /^[A-Z0-9_-]{8,40}$/.test(id) && /\d/.test(id)))
               .map(id => ({id,label:'Claude OCR suggestion',score:150,source:'claude'}));
-            if (cheque && ai.length !== 1) ai = [];
+            if (cheque && (aiType !== 'cheque' || ai.length !== 1)) ai = [];
             if (ai.length) {
-              // Preserve additional local IDs for electronic reconciliation; prefer AI for a weak scan.
-              candidates = [...new Map([...ai,...candidates.filter(x => !ai.some(a => a.id === x.id))].map(x => [x.id,x])).values()];
+              candidates = [...new Map([...ai,...(localMismatch ? [] : candidates.filter(x => !ai.some(a => a.id === x.id)))].map(x => [x.id,x])).values()];
               cloudOutcome = 'matched';
             } else cloudOutcome = data.diagnostic?.outcome || 'no_match';
           } catch (e) {
             if (!current()) return;
             cloudOutcome = 'cloud_error';
-            console.warn('[VSD OCR] cloud scan unavailable', {kind});
+            console.warn('[VSD OCR] cloud scan unavailable',{kind});
           }
         }
         if (!current()) return;
         const edited = manual();
-        vsdDisplayOcrCandidates(candidates, !edited);
+        const mismatch = vsdOcrPaymentMismatch(detected,payment);
+        if (mismatch) {
+          // Never auto-fill or persist candidates belonging to a different payment mode.
+          vsdDisplayOcrCandidates([],false);
+          if (!edited) refInput.value = '';
+          vsdSetOcrSource(edited && refInput.value.trim() ? 'manual' : 'failed');
+          status('Payment mode mismatch: image appears to be '+mismatch+', but '+payment+' is selected. Select the correct mode to rescan, or verify manually.', 'var(--danger)');
+          return;
+        }
+        vsdDisplayOcrCandidates(candidates,!edited);
         if (edited) vsdSetOcrSource(refInput.value.trim() ? 'manual' : '');
         if (candidates.length) {
-          status('Verify ' + candidates.length + ' suggested reference(s) against the original image.' +
-            (cloudOutcome && cloudOutcome !== 'matched' ? ' Claude did not confirm a match.' : ''), 'var(--saffron)');
+          status('Verify '+candidates.length+' suggested reference(s) against the original image.'+
+            (cloudOutcome && cloudOutcome !== 'matched' ? ' Claude did not confirm a match.' : '')+
+            (['unknown','electronic'].includes(detected) ? ' Payment mode could not be fully confirmed.' : ''),'var(--saffron)');
         } else {
           if (!edited) vsdSetOcrSource('failed');
-          status((cloudOutcome === 'cloud_error' ? 'Claude OCR unavailable. ' :
-            cloudOutcome ? 'Claude found no usable reference. ' :
-            !vsdOcrCloudAllowed() ? 'Cloud OCR off. ' : '') + 'Enter or verify the reference manually.', 'var(--danger)');
+          status((cloudOutcome === 'cloud_error' ? 'Claude OCR unavailable. ' : cloudOutcome ? 'Claude found no usable reference. ' :
+            !vsdOcrCloudAllowed() ? 'Cloud OCR off. ' : '')+'Enter or verify the reference manually.','var(--danger)');
         }
       }
       function extractTxnFromText(text) { return vsdExtractPaymentIds(text)[0]?.id || null; }
