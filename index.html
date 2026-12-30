@@ -2021,7 +2021,8 @@
           </div>
           <div class="form-group full" id="ref-group">
             <label>UPI / Transaction / Ref No. <span class="required">*</span></label>
-            <input type="text" id="payment-ref" placeholder="e.g. 424423202250">
+            <input type="text" id="payment-ref" placeholder="e.g. 424423202250" oninput="vsdOcrManualSource(this)">
+            <span id="vsd-ocr-source" role="status" aria-live="polite" hidden style="font-size:12px;font-weight:600;padding:3px 9px;border-radius:12px;margin-top:5px"></span>
             <div id="vsd-ocr-selector-wrap" style="margin-top:8px">
               <label for="vsd-ocr-selector">Detected payment IDs (best match selected automatically)</label>
               <select id="vsd-ocr-selector" onchange="vsdSelectOcrReference(this.value)"></select>
@@ -5212,6 +5213,7 @@
         if (selectedPayment !== val) vsdClearOcrCandidates();
         selectedPayment = val;
         if (val === 'Cash' || val === 'Cheque') vsdClearOcrCandidates();
+        if (val !== 'Cash' && !_vsdOcrCandidates.length && document.getElementById('payment-ref')?.value.trim()) vsdSetOcrSource('manual');
         vsdQuickPaymentState();
         vsdUpdatePaymentQr();
         const refGroup = document.getElementById('ref-group');
@@ -5292,7 +5294,26 @@
       // Multi-ID OCR; no extra OCR service or credential required (Tesseract is local).
       let _vsdOcrCandidates = [];
       let _vsdOcrFile = null;
+      function vsdSetOcrSource(source) {
+        const badge = document.getElementById('vsd-ocr-source');
+        if (!badge) return;
+        const states = {
+          local: ['Tesseract OCR', '#166534', '#dcfce7'],
+          claude: ['Claude AI OCR', '#6b21a8', '#f3e8ff'],
+          manual: ['Manual Entry', '#92400e', '#fef3c7'],
+          failed: ['OCR Failed / No Match', '#991b1b', '#fee2e2']
+        };
+        const state = states[source];
+        badge.hidden = !state;
+        badge.style.display = state ? 'inline-block' : 'none';
+        badge.textContent = state ? state[0] : '';
+        if (state) { badge.style.color = state[1]; badge.style.background = state[2]; }
+      }
+      function vsdOcrManualSource(input) {
+        vsdSetOcrSource(input.value.trim() ? 'manual' : '');
+      }
       function vsdClearOcrCandidates() {
+        vsdSetOcrSource('');
         _vsdOcrCandidates = [];
         _vsdOcrFile = null;
         const wrapper = document.getElementById('vsd-ocr-selector-wrap');
@@ -5302,7 +5323,11 @@
       }
       function vsdSelectOcrReference(id) {
         const ref = document.getElementById('payment-ref');
-        if (ref) ref.value = id;
+        if (ref) {
+          ref.value = id;
+          const candidate = _vsdOcrCandidates.find(x => x.id === id);
+          vsdSetOcrSource(candidate ? (candidate.label === 'Claude OCR suggestion' ? 'claude' : 'local') : (id ? 'manual' : ''));
+        }
       }
       function vsdExtractPaymentIds(rawText) {
         const text = String(rawText || '').replace(/[\u200b-\u200d]/g, '');
@@ -5416,9 +5441,13 @@
         const manual = refInput.value.trim();
         if (candidates.length) {
           vsdDisplayOcrCandidates(candidates);
-          if (manual) refInput.value = manual;
+          if (manual) {
+            refInput.value = manual;
+            vsdSetOcrSource('manual');
+          }
           status('⚠️ '+candidates.length+' reference(s) suggested. Verify against the original image before saving.','var(--saffron)');
         } else {
+          vsdSetOcrSource(manual ? 'manual' : 'failed');
           status('⚠️ No reliable reference detected. Enter or verify it manually.','var(--danger)');
         }
       }
