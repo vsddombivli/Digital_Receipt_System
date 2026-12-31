@@ -1616,7 +1616,16 @@
     #tab-new .vsd-compact-entry .section-sep {margin:8px 0;}
     #tab-new .vsd-compact-entry .payment-pills {gap:6px;}
     #tab-new .vsd-compact-entry .payment-pills .pill {padding:6px 10px;min-height:40px;}
-    #tab-new .vsd-compact-entry #screenshot-group .btn {padding:6px 10px;min-height:40px;}
+    /* Payment reference and image controls share a single responsive row. */
+    #tab-new .vsd-compact-entry .vsd-payment-ref-row {display:flex;align-items:center;gap:6px;min-width:0;width:100%;}
+    #tab-new .vsd-compact-entry .vsd-payment-ref-row #payment-ref {flex:1 1 0;min-width:0;width:0;margin:0;}
+    #tab-new .vsd-compact-entry .vsd-payment-ref-row #screenshot-group {display:flex;align-items:center;gap:6px;flex:0 0 auto;min-width:0;margin:0;}
+    #tab-new .vsd-compact-entry #screenshot-group .vsd-payment-icon,
+    body.vsd-modern #tab-new .vsd-compact-entry #screenshot-group .vsd-payment-icon {display:inline-flex;align-items:center;justify-content:center;flex:0 0 44px;width:44px;height:44px;min-height:44px;padding:0;margin:0;}
+    #tab-new .vsd-compact-entry #screenshot-group input[type=file][hidden] {display:none !important;}
+    #tab-new .vsd-compact-entry .vsd-payment-image-meta {min-width:0;overflow-wrap:anywhere;}
+    #tab-new .vsd-compact-entry .vsd-payment-ref-row:has(#screenshot-group[style*="display: none"]) + .vsd-payment-image-meta {display:none;}
+    @media(max-width:360px){#tab-new .vsd-compact-entry .vsd-payment-ref-row,#tab-new .vsd-compact-entry .vsd-payment-ref-row #screenshot-group{gap:4px;}}
     #tab-new .vsd-compact-entry .vsd-quick-link {padding:5px 0;}
     #tab-new .vsd-compact-entry .vsd-quick-hint {margin-top:3px;}
     #tab-new .vsd-compact-entry .form-group:has(> #vsd-payment-qr-card[style*="display: none"]) {display:none;}
@@ -2028,21 +2037,22 @@
               <button class="pill" onclick="selectPayment(this,'Bank Transfer')">🔁 Bank Transfer</button>
             </div>
           </div>
-          <div class="form-group full" id="screenshot-group">
-            <label>Payment Screenshot <span class="required">*</span></label>
-            <div style="display:flex;flex-wrap:wrap;gap:8px">
-              <button type="button" class="btn btn-secondary" onclick="document.getElementById('payment-camera').click()">📷 Take Photo</button>
-              <button type="button" class="btn btn-secondary" onclick="document.getElementById('payment-screenshot').click()">🖼 Choose File</button>
-            </div>
-            <input type="file" id="payment-camera" accept="image/*" capture="environment" hidden onchange="vsdPaymentFileChanged(this)">
-            <input type="file" id="payment-screenshot" accept="image/*" hidden onchange="vsdPaymentFileChanged(this)">
-            <div class="helper-text" id="vsd-payment-filename"></div>
-            <div class="helper-text">Payment images may be sent to Anthropic if needed.</div>
-            <div class="helper-text" id="vision-status"></div>
-          </div>
           <div class="form-group full" id="ref-group">
-            <label>UPI / Transaction / Ref No. <span class="required">*</span></label>
-            <input type="text" id="payment-ref" placeholder="e.g. 424423202250" oninput="vsdOcrManualSource(this)">
+            <label for="payment-ref">UPI / Transaction / Ref No. <span class="required">*</span></label>
+            <div class="vsd-payment-ref-row">
+              <input type="text" id="payment-ref" placeholder="e.g. 424423202250" oninput="vsdOcrManualSource(this)">
+              <div id="screenshot-group" role="group" aria-label="Required payment image">
+                <button type="button" class="btn btn-secondary vsd-payment-icon" title="Take photo" aria-label="Take payment photo" onclick="document.getElementById('payment-camera').click()"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h4l2-3h4l2 3h4a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+                <button type="button" class="btn btn-secondary vsd-payment-icon" title="Choose file" aria-label="Choose payment image file" onclick="document.getElementById('payment-screenshot').click()"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 5h7l2 3h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M12 17v-6m-3 3 3-3 3 3"/></svg></button>
+                <input type="file" id="payment-camera" accept="image/*" capture="environment" hidden onchange="vsdPaymentFileChanged(this)">
+                <input type="file" id="payment-screenshot" accept="image/*" hidden onchange="vsdPaymentFileChanged(this)">
+              </div>
+            </div>
+            <div class="vsd-payment-image-meta">
+              <div class="helper-text" id="vsd-payment-filename"></div>
+              <div class="helper-text">Payment image required. Images may be sent to Anthropic if needed.</div>
+              <div class="helper-text" id="vision-status" role="status" aria-live="polite"></div>
+            </div>
             <div id="vsd-ocr-selector-wrap" style="margin-top:8px">
               <label for="vsd-ocr-selector">Other payment references</label>
               <select id="vsd-ocr-selector" onchange="vsdSelectOcrReference(this.value)"></select>
