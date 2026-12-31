@@ -1601,6 +1601,28 @@
       display: none;
     }
 
+    /* Compact receipt entry only; keep receipt preview and other tabs untouched. */
+    #tab-new .card.vsd-compact-entry, body.vsd-modern #tab-new .card.vsd-compact-entry {padding:12px 14px;margin-bottom:10px;}
+    #tab-new .vsd-compact-entry .card-title, body.vsd-modern #tab-new .vsd-compact-entry .card-title {margin-bottom:9px;padding-bottom:6px;}
+    #tab-new .vsd-compact-entry .form-grid, body.vsd-modern #tab-new .vsd-compact-entry .vsd-quick-form-grid {gap:8px 12px;}
+    #tab-new .vsd-compact-entry .form-group {gap:3px;min-width:0;}
+    body.vsd-modern #tab-new .vsd-compact-entry .vsd-quick-form-grid label {margin-bottom:2px;}
+    #tab-new .vsd-compact-entry input:not([type=checkbox]):not([type=radio]):not([type=file]),
+    #tab-new .vsd-compact-entry select, #tab-new .vsd-compact-entry textarea,
+    body.vsd-modern #tab-new .vsd-compact-entry input:not([type=checkbox]):not([type=radio]):not([type=file]),
+    body.vsd-modern #tab-new .vsd-compact-entry select, body.vsd-modern #tab-new .vsd-compact-entry textarea {min-height:40px;padding:6px 9px;line-height:1.3;}
+    #tab-new .vsd-compact-entry .helper-text {margin-top:2px;line-height:1.3;}
+    #tab-new .vsd-compact-entry .helper-text:empty {display:none;}
+    #tab-new .vsd-compact-entry .section-sep {margin:8px 0;}
+    #tab-new .vsd-compact-entry .payment-pills {gap:6px;}
+    #tab-new .vsd-compact-entry .payment-pills .pill {padding:6px 10px;min-height:40px;}
+    #tab-new .vsd-compact-entry #screenshot-group .btn {padding:6px 10px;min-height:40px;}
+    #tab-new .vsd-compact-entry .vsd-quick-link {padding:5px 0;}
+    #tab-new .vsd-compact-entry .vsd-quick-hint {margin-top:3px;}
+    #tab-new .vsd-compact-entry .form-group:has(> #vsd-payment-qr-card[style*="display: none"]) {display:none;}
+    @media(max-width:600px){#tab-new .card.vsd-compact-entry,body.vsd-modern #tab-new .card.vsd-compact-entry{padding:10px;}#tab-new .vsd-compact-entry .form-grid{gap:7px;}}
+
+
     #vsd-ocr-selector {
       width: 100%;
     }
@@ -1900,8 +1922,8 @@
         </p>
       </div>
 
-      <div class="card">
-        <div style="margin-bottom:16px;">
+      <div class="card vsd-compact-entry">
+        <div style="margin-bottom:8px;">
           <label
             style="font-size:0.78rem;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:0.3px;">Quick
             Search Existing Donor</label>
@@ -1938,7 +1960,7 @@
               <label for="vsd-wa-other" style="font-size:13px">WhatsApp number (optional)</label>
               <input type="tel" id="vsd-wa-other" maxlength="10" inputmode="numeric"
                 placeholder="10-digit WhatsApp number" autocomplete="off">
-              <div class="helper-text">Copied from receipt mobile. Change or clear it if needed. By generating with a number, you confirm recipient consent and donor authorization. Blank = no automatic message.</div>
+              <div class="helper-text">Receipt will be sent to this number</div>
             </div>
           </div>
           <div class="form-group">
@@ -1952,7 +1974,7 @@
         </div>
       </div>
 
-      <div class="card">
+      <div class="card vsd-compact-entry">
         <div class="card-title">🏦 Donation Details</div>
         <div class="vsd-quick-only" id="vsd-quick-single-controls">
           <div class="vsd-quick-form-grid">
@@ -1985,7 +2007,6 @@
             <label>Total Amount (₹)</label>
             <input type="number" id="total-amount" placeholder="0" readonly
               style="background:#f9f5ee;font-size:1.2rem;font-weight:600;color:var(--saffron);">
-            <div class="helper-text">Auto-calculated from above</div>
             <div id="cash-limit-warn"
               style="display:none;margin-top:6px;padding:8px 12px;background:#fdecea;border:1px solid #f5c6cb;border-radius:6px;color:var(--danger);font-size:0.85rem;">
               ⚠️ Cash donations cannot exceed ₹2,000 as per Income Tax rules.
@@ -2016,22 +2037,16 @@
             <input type="file" id="payment-camera" accept="image/*" capture="environment" hidden onchange="vsdPaymentFileChanged(this)">
             <input type="file" id="payment-screenshot" accept="image/*" hidden onchange="vsdPaymentFileChanged(this)">
             <div class="helper-text" id="vsd-payment-filename"></div>
-            <label style="display:flex;align-items:flex-start;gap:8px;margin:8px 0;font-size:12px;font-weight:400;line-height:1.4">
-              <input type="checkbox" id="vsd-ocr-cloud-consent" style="width:auto;flex:none;margin-top:2px" autocomplete="off" onchange="vsdOcrConsentChanged(this)">
-              <span>Allow automatic Claude AI fallback for this session (images not identified locally as cheques may be sent to Anthropic). Detected cheques stay local. Uncheck for local/manual entry.</span>
-            </label>
-            <div class="helper-text" id="vision-status">Upload payment screenshot — Transaction ID will be auto-filled
-            </div>
+            <div class="helper-text">Payment images may be sent to Anthropic if needed.</div>
+            <div class="helper-text" id="vision-status"></div>
           </div>
           <div class="form-group full" id="ref-group">
             <label>UPI / Transaction / Ref No. <span class="required">*</span></label>
             <input type="text" id="payment-ref" placeholder="e.g. 424423202250" oninput="vsdOcrManualSource(this)">
-            <span id="vsd-ocr-source" role="status" aria-live="polite" hidden style="font-size:12px;font-weight:600;padding:3px 9px;border-radius:12px;margin-top:5px"></span>
             <div id="vsd-ocr-selector-wrap" style="margin-top:8px">
-              <label for="vsd-ocr-selector">Detected payment IDs (best match selected automatically)</label>
+              <label for="vsd-ocr-selector">Other payment references</label>
               <select id="vsd-ocr-selector" onchange="vsdSelectOcrReference(this.value)"></select>
-              <div class="helper-text">All detected IDs will be saved for reconciliation. You may override the primary
-                reference above.</div>
+              <div class="helper-text"></div>
             </div>
           </div>
           <div class="form-group vsd-quick-advanced" id="bank-group">
@@ -5023,7 +5038,7 @@
             });
             if (idsError) {
               console.error('Payment ID metadata save failed:', idsError);
-              showToast('Receipt created, but extra OCR IDs could not be saved. Finance should review this receipt.', 'error');
+              showToast('Receipt created, but additional payment references could not be saved. Finance should review this receipt.', 'error');
             }
           }
           clearPendingAtomicReceiptState();
@@ -5221,6 +5236,9 @@
         const changed = selectedPayment !== val;
         selectedPayment = val;
         if (changed && !ocrAuto) {
+          const bank = document.getElementById('bank-name');
+          if (bank && _vsdOcrAutoBank && bank.value === _vsdOcrAutoBank) bank.value = '';
+          _vsdOcrAutoBank = '';
           vsdClearOcrCandidates();
           document.getElementById('payment-ref').value = '';
           if (val === 'Cash') {
@@ -5228,7 +5246,7 @@
             document.getElementById('vsd-payment-filename').textContent = '';
           }
           const status = document.getElementById('vision-status');
-          status.textContent = 'Upload payment image — reference will be auto-filled';
+          status.textContent = '';
           status.style.color = '';
         }
         vsdQuickPaymentState();
@@ -5318,35 +5336,26 @@
       let _vsdOcrRun = 0;
       let _vsdOcrManualRevision = 0;
       let _vsdOcrBusyRun = null;
+      let _vsdOcrAutoBank = '';
       function vsdSetOcrSource(source) {
-        const badge = document.getElementById('vsd-ocr-source');
-        if (!badge) return;
-        const states = {
-          local: ['Tesseract OCR', '#166534', '#dcfce7'],
-          micr: ['Cheque MICR OCR', '#166534', '#dcfce7'],
-          claude: ['Claude AI OCR', '#6b21a8', '#f3e8ff'],
-          manual: ['Manual Entry', '#92400e', '#fef3c7'],
-          failed: ['OCR Failed / No Match', '#991b1b', '#fee2e2'],
-          scanning: ['Scanning...', '#1e40af', '#dbeafe']
-        };
-        const state = states[source];
-        badge.hidden = !state;
-        badge.style.display = state ? 'inline-block' : 'none';
-        badge.textContent = state ? state[0] : '';
-        if (state) { badge.style.color = state[1]; badge.style.background = state[2]; }
+        if (source) console.info('[VSD OCR] source', source);
       }
       function vsdOcrManualSource(input) {
         ++_vsdOcrManualRevision;
         vsdSetOcrSource(input.value.trim() ? 'manual' : '');
       }
-      function vsdOcrCloudAllowed() {
-        return !!document.getElementById('vsd-ocr-cloud-consent')?.checked;
+      // Cloud fallback is controlled by the deployed Edge Function VSD_OCR_ENABLED flag.
+      function vsdOcrCloudAllowed() { return true; }
+      function vsdBankFromMicrCode(code) {
+        const banks={'002':'State Bank of India','012':'Bank of Baroda','089':'SVC Co-operative Bank'};
+        return banks[code]||'';
       }
-      function vsdOcrConsentChanged(box) {
-        const input = vsdPaymentFileInput();
-        // Existing local scan observes consent before sending; never rescan a cheque just for cloud consent.
-        if (box.checked && _vsdOcrBusyRun === null && !['Cash','Cheque'].includes(selectedPayment) && input?.files?.length &&
-            !document.getElementById('payment-ref').value.trim()) extractTransactionId(input);
+      function vsdBankFromChequeText(text) {
+        const banks={SBIN:'State Bank of India',BARB:'Bank of Baroda',HDFC:'HDFC Bank',ICIC:'ICICI Bank',UTIB:'Axis Bank',KKBK:'Kotak Mahindra Bank',PUNB:'Punjab National Bank',CNRB:'Canara Bank',UBIN:'Union Bank of India',BKID:'Bank of India',IDIB:'Indian Bank',INDB:'IndusInd Bank',YESB:'YES Bank',SVCB:'SVC Co-operative Bank',MAHB:'Bank of Maharashtra',CBIN:'Central Bank of India',IOBA:'Indian Overseas Bank',FDRL:'Federal Bank',IDFB:'IDFC FIRST Bank',UCBA:'UCO Bank',PSIB:'Punjab & Sind Bank',KARB:'Karnataka Bank',KVBL:'Karur Vysya Bank',TMBL:'Tamilnad Mercantile Bank',SIBL:'South Indian Bank',DBSS:'DBS Bank'};
+        const matches=new Set();
+        // Only use a complete IFSC, never the name on a collection/clearing stamp.
+        for(const m of String(text||'').toUpperCase().matchAll(/\b([A-Z]{4})[0O][A-Z0-9]{6}\b/g)) if(banks[m[1]])matches.add(banks[m[1]]);
+        return matches.size===1?[...matches][0]:'';
       }
       function vsdClearOcrCandidates() {
         ++_vsdOcrRun;
@@ -5402,7 +5411,7 @@
           opt.textContent = item.label + ': ' + item.id;
           select.append(opt);
         }
-        wrapper.style.display = candidates.length ? 'block' : 'none';
+        wrapper.style.display = candidates.length > 1 ? 'block' : 'none';
         if (selectFirst && candidates.length) vsdSelectOcrReference(candidates[0].id);
         else select.selectedIndex = -1;
       }
@@ -5439,6 +5448,9 @@
         const file=input.files?.[0]; let payment=selectedPayment;
         if(!file||payment==='Cash') return;
         ref.value=''; _vsdOcrFile=file;
+        const bank=document.getElementById('bank-name');
+        if(bank && _vsdOcrAutoBank && bank.value===_vsdOcrAutoBank)bank.value='';
+        _vsdOcrAutoBank='';
         const run=_vsdOcrRun, revision=_vsdOcrManualRevision;
         _vsdOcrBusyRun=run;
         const current=()=>_vsdOcrRun===run&&_vsdOcrFile===file&&input.files?.[0]===file&&selectedPayment===payment;
@@ -5451,42 +5463,56 @@
           else if(!items.length)vsdSetOcrSource('failed');
           status(message,color);
         };
-        const chequeResult=(serial,reason)=>{
+        const chequeResult=async(serial,micr)=>{
           if(!current())return;
           let changed=false;
           if(payment!=='Cheque'){
             const button=[...document.querySelectorAll('.payment-pills .pill')].find(b=>b.getAttribute('onclick')?.includes("'Cheque'"));
-            if(!button){finish([],'Cheque detected. Select Cheque and enter the number manually.','var(--danger)');return;}
+            if(!button){finish([],'Please select Cheque and enter the cheque number.','var(--danger)');return;}
             selectPayment(button,'Cheque',true); payment='Cheque'; changed=true;
           }
-          const prefix=changed?'Cheque detected — payment mode changed to Cheque. ':'';
+          const prefix=changed?'Cheque detected. ':'';
           const valid=typeof serial==='string'&&/^\d{6}$/.test(serial);
-          finish(valid?[{id:serial,label:'Cheque MICR serial',score:150,source:'micr'}]:[],prefix+(valid?'Verify the six-digit cheque number.':reason+' Enter cheque number manually.')+(manual()?' Verify your manually entered number.':''),valid?'var(--saffron)':'var(--danger)');
+          finish(valid?[{id:serial,label:'Cheque number',score:150,source:'micr'}]:[],prefix+(valid?'Please verify cheque number.':'Please enter cheque number.'),valid?'var(--saffron)':'var(--danger)');
+          // Prefer the middle three digits of the nine-digit MICR code; never read the clearing stamp as issuer.
+          if(valid && bank && !bank.value.trim() && micr){
+            const mappedBank=vsdBankFromMicrCode(micr.bankCode);
+            if(mappedBank){bank.value=mappedBank;_vsdOcrAutoBank=mappedBank;status(prefix+'Please verify cheque number and bank.','var(--saffron)');return;}
+            // Unmapped bank code: local IFSC text recognition only; not a cloud call.
+            try {
+              const img=await window.VSDChequeOCR.bankImage(file,micr);
+              if(!current()||bank.value.trim())return;
+              const {data:{text}}=await Tesseract.recognize(img,'eng');
+              if(!current()||bank.value.trim())return;
+              const name=vsdBankFromChequeText(text);
+              if(name){bank.value=name;_vsdOcrAutoBank=name;status(prefix+'Please verify cheque number and bank.','var(--saffron)');}
+            }catch{console.info('[VSD OCR] bank identification unavailable');}
+          }
         };
-        vsdSetOcrSource('scanning'); status('Checking for cheque MICR...', 'var(--saffron)');
+        vsdSetOcrSource('scanning'); status(payment==='Cheque'?'Reading cheque number…':'Reading transaction ID…', 'var(--saffron)');
         try {
-          // Fail closed if the local engine is missing or errors: do not send an unclassified image to cloud.
           let micr;
-          try { micr=await window.VSDChequeOCR.scan(file,current); }
-          catch { if(current())finish([],'Local cheque check unavailable. Verify payment mode and enter reference manually.','var(--danger)');return; }
+          try { micr=await window.VSDChequeOCR.scan(file,current,true); }
+          catch { if(current())finish([],'Please enter the payment reference manually.','var(--danger)');return; }
           if(!current()||!micr)return;
           console.info('[VSD OCR] local document check',{cheque:micr.cheque,suspected:micr.suspected,ms:micr.ms});
-          if(micr.cheque){chequeResult(micr.serial,'MICR could not safely read the serial.');return;}
-          // Selected Cheque is a safety override when structural detection misses. No cloud request.
-          if(payment==='Cheque'){chequeResult('','No reliable MICR match. Verify this is a cheque; for electronic proof select the correct payment mode.');return;}
-          // Uncorroborated MICR geometry is not enough to change mode. Avoid cloud transmission of suspected cheques.
-          status('Reading payment image with Tesseract...', 'var(--saffron)');
-          let candidates=[], cloudOutcome='';
+          if(micr.cheque){
+            await chequeResult(micr.serial,micr);return;
+          }
+          if(payment==='Cheque'){await chequeResult('',null);return;}
+          let candidates=[], cloudOutcome='', chequeText=false;
           try {
             const {data:{text}}=await Tesseract.recognize(file,'eng');
             if(!current())return;
-            if(vsdLooksLikeChequeText(text)){chequeResult('','Cheque text detected but MICR could not safely read the serial.');return;}
+            chequeText=vsdLooksLikeChequeText(text);
             candidates=vsdExtractPaymentIds(text).map(x=>({...x,source:'local'}));
           } catch {if(!current())return;}
-          if(micr.suspected){finish([],'Possible cheque; verify payment mode and enter reference manually.','var(--danger)');return;}
           const weak=!candidates.length||candidates[0].score<105;
+          // Secondary local text check catches cheque layouts missed by geometry.
+          if(chequeText){await chequeResult('',null);return;}
+          if(micr.suspected){finish([],'Please check the payment method and enter the reference number.','var(--danger)');return;}
           if(weak&&!manual()&&vsdOcrCloudAllowed()){
-            status('Reading payment image with Claude AI...', 'var(--saffron)');
+            status('Reading transaction ID…', 'var(--saffron)');
             try {
               const images=await vsdPrepareClaudeImage(file);
               if(!current())return;
@@ -5500,9 +5526,9 @@
                   if(!Array.isArray(data?.ids)||data.diagnostic?.kind!=='electronic')throw new Error('invalid_cloud_response');
                   const type=data.diagnostic?.detected_type;
                   console.info('[VSD OCR] result',{kind:'electronic',outcome:data.diagnostic?.outcome,request_id:data.diagnostic?.request_id,count:data.ids.length});
-                  if(type==='cheque'){chequeResult('','Cheque identified by fallback; MICR did not safely read the serial.');return;}
+                  if(type==='cheque'){await chequeResult('',null);return;}
                   if(!['electronic','upi','bank_transfer','unknown'].includes(type))throw new Error('invalid_cloud_type');
-                  const ai=type==='unknown'?[]:[...new Set(data.ids)].filter(id=>typeof id==='string'&&/^[A-Z0-9_-]{8,40}$/.test(id)&&/\d/.test(id)).map(id=>({id,label:'Claude OCR suggestion',score:150,source:'claude'}));
+                  const ai=type==='unknown'?[]:[...new Set(data.ids)].filter(id=>typeof id==='string'&&/^[A-Z0-9_-]{8,40}$/.test(id)&&/\d/.test(id)).map(id=>({id,label:'Reference ID',score:150,source:'claude'}));
                   if(ai.length){candidates=[...new Map([...ai,...candidates.filter(x=>!ai.some(a=>a.id===x.id))].map(x=>[x.id,x])).values()];cloudOutcome='matched';}
                   else cloudOutcome='no_match';
                 }
@@ -5510,8 +5536,8 @@
             } catch {if(!current())return;cloudOutcome='cloud_error';}
           }
           if(!current())return;
-          finish(candidates,candidates.length?'Verify '+candidates.length+' suggested reference(s) against the original image.'+(cloudOutcome&&cloudOutcome!=='matched'?' Claude did not confirm a match.':''):(cloudOutcome==='cloud_error'?'Claude OCR unavailable. ':'')+'Enter reference manually.',candidates.length?'var(--saffron)':'var(--danger)');
-        } catch {if(current())finish([],'OCR unavailable. Verify payment mode and enter reference manually.','var(--danger)');}
+          finish(candidates,candidates.length?'Please verify transaction ID.':'Please enter transaction ID.',candidates.length?'var(--saffron)':'var(--danger)');
+        } catch {if(current())finish([],'Please enter the payment reference manually.','var(--danger)');}
         finally {if(_vsdOcrBusyRun===run)_vsdOcrBusyRun=null;}
       }
       function extractTxnFromText(text) { return vsdExtractPaymentIds(text)[0]?.id || null; }
@@ -6221,6 +6247,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
       //  HELPERS
       // ══════════════════════════════
       function clearForm() {
+        _vsdOcrAutoBank = '';
         vsdStage2ClearDonorSelection();
         const donorNotice = document.getElementById('vsd-stage2-match-notice');
         if (donorNotice) { donorNotice.style.display = 'none'; donorNotice.textContent = ''; }
@@ -6246,7 +6273,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
         const badge = document.getElementById('donor-returning-badge');
         if (badge) badge.style.display = 'none';
         const statusDiv = document.getElementById('vision-status');
-        if (statusDiv) statusDiv.textContent = 'Upload payment screenshot — Transaction ID will be auto-filled';
+        if (statusDiv) statusDiv.textContent = '';
         if (statusDiv) statusDiv.style.color = '';
         window._detectedScreenshotAmt = null;
         vsdClearOcrCandidates();
@@ -6803,8 +6830,7 @@ _PAN: AAA-TV-2881J | 80G Exemption Available_`);
       }
 
       async function doLogout() {
-        const cloudConsent = document.getElementById('vsd-ocr-cloud-consent');
-        if (cloudConsent) cloudConsent.checked = false;
+        _vsdOcrAutoBank = '';
         vsdClearOcrCandidates();
         await _supa.auth.signOut();
         currentUser = null; currentRole = null;
