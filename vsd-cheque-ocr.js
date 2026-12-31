@@ -21,35 +21,35 @@ function inX(arr,l,r){const out=[];for(let i=lowerBound(arr,l);i<arr.length&&arr
 function detect(g,mask,raw,a,delta,exclude){const boxes=raw.map(b=>orientBox(b,a,g.w,g.h)).filter(b=>b.h>=5).sort((a,b)=>a.x-b.x||a.y-b.y),bars=boxes.filter(b=>between(b.h,6,60)&&between(b.w/b.h,.09,.42)),delims=[];for(const p of bars){const {x,y,h}=p;for(const b of inX(bars,x+.16*h,x+.65*h)){if(!between(b.h,.70*h,1.3*h)||Math.abs(b.y-y)>.3*h)continue;for(const c of inX(boxes,b.x+.12*h,b.x+.65*h)){if(between(c.w,.32*h,.85*h)&&between(c.h,.35*h,.95*h)&&between(c.y-y,-.5*h,.18*h))delims.push({p,b,c,x});}}}delims.sort((a,b)=>a.x-b.x);const out=[];for(const d of delims){const {x,y,h}=d.p,start=d.c.x+d.c.w;for(const e of inX(delims,x+8.2*h,x+13*h)){let xx=e.p.x,yy=e.p.y,dx=xx-x;if(!between(e.p.h,.72*h,1.3*h)||Math.abs(yy-y)>.1*dx+.35*h)continue;let slope=(yy-y)/dx;const baseline=p=>y+h+slope*(p.x-x)+.25*h;const found=inX(boxes,start-.15*h,xx+.12*h).filter(p=>p.x+p.w<=xx+.12*h&&between(p.h,1.18*h,1.95*h)&&between(p.w,.27*h,1.7*h)&&Math.abs(p.y+p.h-baseline(p))<=.45*h);const after=inX(boxes,xx+1.4*h+.001,xx+20*h).filter(p=>between(p.h,1.12*h,2*h)&&between(p.w,.24*h,1.8*h)&&Math.abs(p.y+p.h-baseline(p))<=.60*h);if(after.length<3||found.length<4||found.length>8)continue;const crop={x:Math.max(0,Math.floor(start)),y:Math.max(0,Math.floor(Math.min(y,yy)-.55*h)),w:Math.max(1,Math.floor(xx)-Math.floor(start)),h:Math.ceil(Math.abs(yy-y)+2.15*h)};let serial='',score=0,min=0,margin=0;if(found.length===6){let gaps=[];for(let i=1;i<6;i++)gaps.push(found[i].x+found[i].w/2-found[i-1].x-found[i-1].w/2);if(Math.min(...gaps)>=.65*h&&Math.max(...gaps)<=2.4*h){const chars=found.map(p=>classify(p,a,g,mask,exclude));serial=chars.map(c=>c.digit).join('');score=chars.reduce((s,c)=>s+c.score,0)/6;min=Math.min(...chars.map(c=>c.score));margin=Math.min(...chars.map(c=>c.margin));}}
 // Tighten serial-only crop to six digit bounding boxes when segmentation is complete.
 if(serial){const left=Math.min(...found.map(p=>p.x)),right=Math.max(...found.map(p=>p.x+p.w)),top=Math.min(...found.map(p=>p.y)),bottom=Math.max(...found.map(p=>p.y+p.h));crop.x=Math.max(Math.ceil(start),Math.floor(left-.12*h));crop.y=Math.max(0,Math.floor(top-.2*h));crop.w=Math.max(1,Math.min(Math.floor(xx),Math.ceil(right+.12*h))-crop.x);crop.h=Math.ceil(bottom+.2*h)-crop.y;}
-out.push({serial,score,min,margin,angle:a,delta,crop,anchor:[x,y],support:after.length,glyphs:found.length});}}
+let bankCode='';
+if(serial && after.length>=9){const group=after.slice(0,9), gaps=group.slice(1).map((p,i)=>p.x+p.w/2-group[i].x-group[i].w/2);if(Math.min(...gaps)>=.65*h&&Math.max(...gaps)<=2.4*h&&group[0].x-xx<=4*h){const chars=group.map(p=>classify(p,a,g,mask,exclude));if(chars.every(c=>c.score>=.73&&c.margin>=.06)&&chars.reduce((sum,c)=>sum+c.score,0)/9>=.84)bankCode=chars.slice(3,6).map(c=>c.digit).join('');}}
+out.push({serial,bankCode,score,min,margin,angle:a,delta,crop,anchor:[x,y],support:after.length,glyphs:found.length});}}
 return out.sort((x,y)=>y.score-x.score||y.support-x.support).slice(0,20);}
 function samePlace(a,b){return a.angle===b.angle&&Math.abs(a.anchor[0]-b.anchor[0])<Math.max(12,a.crop.h*.6)&&Math.abs(a.anchor[1]-b.anchor[1])<Math.max(12,a.crop.h*.6);}
 function choose(all){const valid=all.filter(c=>/^\d{6}$/.test(c.serial)&&c.min>=.70&&c.score>=.83&&c.margin>=.07);const ranked=valid.map(c=>({c,passes:new Set(valid.filter(v=>v.serial===c.serial&&samePlace(v,c)).map(v=>v.delta)).size})).sort((a,b)=>b.passes-a.passes||b.c.score-a.c.score);const best=ranked[0];const conflict=best&&ranked.some(x=>x.c.serial!==best.c.serial&&x.passes>=2);const uniqueGeom=best||all.length?all.slice().sort((a,b)=>b.score-a.score||b.support-a.support)[0]:null;
 // Do not cloud-send an arbitrary crop if different plausible regions compete.
 const geom=uniqueGeom&&!all.some(x=>!samePlace(x,uniqueGeom)&&x.support>=uniqueGeom.support-1&&x.glyphs>=5)?uniqueGeom:null;
-return{local:best&&best.passes>=2&&!conflict?best.c.serial:'',candidate:best?.c||geom,cloudCandidate:geom,passes:best?.passes||0,conflict:!!conflict};}
+const local=best&&best.passes>=2&&!conflict?best.c.serial:'';const codes=local?valid.filter(v=>v.serial===local&&samePlace(v,best.c)&&v.bankCode):[];const bankCode=codes.length&&new Set(codes.map(c=>c.bankCode)).size===1&&new Set(codes.map(c=>c.delta)).size>=2?codes[0].bankCode:'';
+return{local,bankCode,candidate:best?.c||geom,cloudCandidate:geom,passes:best?.passes||0,conflict:!!conflict};}
 function rotateCanvas(c,a){if(!a)return c;const dst=canvas(a===180?c.width:c.height,a===180?c.height:c.width),ctx=dst.getContext('2d');ctx.translate(dst.width/2,dst.height/2);ctx.rotate(a*Math.PI/180);ctx.drawImage(c,-c.width/2,-c.height/2);return dst;}
 function cropCanvas(c,box){let w=Math.min(box.w,c.width-box.x),h=Math.min(box.h,c.height-box.y);if(w<1||h<1)throw Error('Invalid serial crop');const scale=Math.min(5,Math.max(1,120/h)),dst=canvas(Math.round(w*scale)+24,Math.round(h*scale)+24),ctx=dst.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,dst.width,dst.height);ctx.drawImage(c,box.x,box.y,w,h,12,12,dst.width-24,dst.height-24);return dst;}
 // SHA-256 fallback for file:// or restricted browser contexts without SubtleCrypto.
 function sha256Local(bytes){const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];const H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];const len=Math.ceil((bytes.length+9)/64)*64,buf=new Uint8Array(len);buf.set(bytes);buf[bytes.length]=128;const dv=new DataView(buf.buffer);dv.setUint32(len-8,Math.floor(bytes.length*8/4294967296));dv.setUint32(len-4,(bytes.length*8)>>>0);const W=new Uint32Array(64),r=(x,n)=>(x>>>n)|(x<<(32-n));for(let p=0;p<len;p+=64){for(let i=0;i<16;i++)W[i]=dv.getUint32(p+4*i);for(let i=16;i<64;i++){const x=W[i-15],y=W[i-2];W[i]=(W[i-16]+(r(x,7)^r(x,18)^(x>>>3))+W[i-7]+(r(y,17)^r(y,19)^(y>>>10)))>>>0;}let [a,b,c,d,e,f,g,h]=H;for(let i=0;i<64;i++){const t1=(h+(r(e,6)^r(e,11)^r(e,25))+((e&f)^(~e&g))+K[i]+W[i])>>>0,t2=((r(a,2)^r(a,13)^r(a,22))+((a&b)^(a&c)^(b&c)))>>>0;h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0;}[a,b,c,d,e,f,g,h].forEach((v,i)=>H[i]=(H[i]+v)>>>0);}return H.map(v=>v.toString(16).padStart(8,'0')).join('');}
 async function heldOut(file){const raw=await file.arrayBuffer();let hash;try{const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',raw));hash=Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('');}catch{hash=sha256Local(new Uint8Array(raw));}return HOLDOUT[hash]??-1;}
-async function scan(file, active=()=>true) {
+function deskew(c,angle,scale=1){const r=angle*Math.PI/180,co=Math.abs(Math.cos(r)),si=Math.abs(Math.sin(r)),dst=canvas(Math.ceil((c.width*co+c.height*si)*scale),Math.ceil((c.width*si+c.height*co)*scale)),ctx=dst.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,dst.width,dst.height);ctx.translate(dst.width/2,dst.height/2);ctx.rotate(r);ctx.scale(scale,scale);ctx.drawImage(c,-c.width/2,-c.height/2);return dst;}
+async function scan(file, active=()=>true, extended=false) {
   if (!file || file.size > 15*1024*1024) throw Error('Image too large or missing');
   const start=performance.now(), exclude=await heldOut(file), source=await loadImage(file);
-  if (!active()) return null;
-  const g=grayIntegral(source), all=[];
-  for (const delta of [20,26,14]) {
-    await nextFrame(); if (!active()) return null;
-    const mask=makeMask(g,delta), raw=components(mask,g.w,g.h);
-    for(const a of [0,90,180,270]) all.push(...detect(g,mask,raw,a,delta,exclude));
-    if(delta===26&&choose(all).local) break;
-  }
-  const selected=choose(all);
-  // Repeated paired-delimiter geometry can identify a cheque even without a safe serial.
-  const structural=all.some(c=>c.glyphs>=5&&c.support>=3&&all.some(v=>v.delta!==c.delta&&v.glyphs>=5&&v.support>=3&&samePlace(v,c)));
-  return {serial:selected.local||'', cheque:!!selected.local||structural, suspected:all.length>0,
-    conflict:selected.conflict, passes:selected.passes, ms:Math.round(performance.now()-start)};
+  let selected, structural=false, suspected=false, conflict=false;
+  async function pass(c,deltas=[20,26,14]){const g=grayIntegral(c),all=[];for(const delta of deltas){await nextFrame();if(!active())return null;const mask=makeMask(g,delta),raw=components(mask,g.w,g.h);for(const a of [0,90,180,270])all.push(...detect(g,mask,raw,a,delta,exclude));if(choose(all).local)break;}const best=choose(all);structural ||= all.some(c=>c.glyphs>=5&&c.support>=3&&all.some(v=>v.delta!==c.delta&&v.glyphs>=5&&v.support>=3&&samePlace(v,c)));suspected ||= all.length>0;conflict ||= best.conflict;return best;}
+  if(!active())return null;
+  selected=await pass(source);if(!selected||!active())return null;
+  // Additional fine deskew only if ordinary four-orientation scan fails.
+  let correction=0;
+  if(extended&&!selected.local&&!selected.conflict){const scale=Math.min(2,3000/Math.max(source.width,source.height));for(const angle of [5,-5,10,-10]){if(!active())return null;const attempt=await pass(deskew(source,angle,scale),[28,32,36]);if(!attempt)return null;if(attempt.local){selected=attempt;correction=angle;break;}}}
+  return {serial:selected.local||'', bankCode:selected.bankCode||'', cheque:!!selected.local||structural, suspected,angle:selected.candidate?.angle??0, correction, conflict:conflict||selected.conflict, passes:selected.passes, ms:Math.round(performance.now()-start)};
 }
-window.VSDChequeOCR=Object.freeze({scan});
+async function bankImage(file,result){const c=await loadImage(file);return rotateCanvas(result.correction?deskew(c,result.correction):c,result.angle||0);}
+window.VSDChequeOCR=Object.freeze({scan,bankImage});
 
 })();
